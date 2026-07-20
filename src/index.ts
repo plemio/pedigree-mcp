@@ -2,6 +2,8 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { createServer as createHttpServer } from 'node:http';
 import { z } from 'zod';
 import { getDocumentation } from './tools/get-documentation.js';
 import { generatePedigree } from './tools/generate-pedigree.js';
@@ -106,11 +108,17 @@ const IndividualSchema = z
     })
     .passthrough();
 
-const server = new McpServer({
-    name: 'pedigree-mcp',
-    version: '1.0.0',
-});
+// Fresh server per request (stateless HTTP); the stdio path uses the same factory.
+function createServer() {
+    const server = new McpServer({
+        name: 'pedigree-mcp',
+        version: '1.0.0',
+    });
+    registerTools(server);
+    return server;
+}
 
+function registerTools(server: McpServer) {
 // Tool 1: Get Documentation
 server.tool(
     'get_pedigree_documentation',
@@ -215,10 +223,67 @@ server.tool(
         }
     },
 );
+}
 
 async function main() {
+    process.on('SIGINT', () => process.exit(0));
+    process.on('SIGTERM', () => process.exit(0));
+
+    const mode = process.env.MCP_TRANSPORT || 'stdio';
+    if (mode === 'http' || mode === 'streamable-http') {
+        // Native single-process streamable-HTTP (no supergateway). Stateless tool
+        // server → fresh server + transport per POST.
+        const host = process.env.MCP_HOST || '127.0.0.1';
+        const port = parseInt(process.env.MCP_PORT || '8000', 10);
+        const httpServer = createHttpServer((req, res) => {
+            void (async () => {
+                if (!req.url || !req.url.replace(/\/+$/, '').endsWith('/mcp')) {
+                    res.statusCode = 404;
+                    res.end();
+                    return;
+                }
+                if (req.method !== 'POST') {
+                    res.statusCode = 405;
+                    res.setHeader('Allow', 'POST');
+                    res.end();
+                    return;
+                }
+                const chunks: Buffer[] = [];
+                for await (const chunk of req) chunks.push(chunk as Buffer);
+                let body: unknown;
+                try {
+                    const raw = Buffer.concat(chunks).toString('utf8');
+                    body = raw ? JSON.parse(raw) : undefined;
+                } catch {
+                    res.statusCode = 400;
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null }));
+                    return;
+                }
+                const server = createServer();
+                const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+                res.on('close', () => {
+                    void transport.close();
+                    void server.close();
+                });
+                await server.connect(transport);
+                await transport.handleRequest(req, res, body);
+            })().catch((error: unknown) => {
+                console.error('[http]', error);
+                if (!res.headersSent) {
+                    res.statusCode = 500;
+                    res.end();
+                }
+            });
+        });
+        httpServer.listen(port, host, () =>
+            console.error(`Pedigree MCP server on http://${host}:${port}/mcp (stateless)`),
+        );
+        return;
+    }
+
     const transport = new StdioServerTransport();
-    await server.connect(transport);
+    await createServer().connect(transport);
     console.error('Pedigree MCP server started');
 }
 
