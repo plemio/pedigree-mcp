@@ -1,0 +1,247 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import {
+    mkdtempSync,
+    rmSync,
+    writeFileSync,
+    existsSync,
+    utimesSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+    BrowserInstaller,
+    createBrowserInstaller,
+    type InstallerDeps,
+} from '../src/opx/browser-install.js';
+import { OpxRenderer, configFromEnv } from '../src/opx/renderer.js';
+import { PedigreeError } from '../src/opx/errors.js';
+import { SIMPLE } from './fixtures.js';
+import { datasetToInvitae } from '../src/opx/dataset-to-invitae.js';
+
+const dirs: string[] = [];
+const scratch = (): string => {
+    const d = mkdtempSync(join(tmpdir(), 'pedigree-install-'));
+    dirs.push(d);
+    return d;
+};
+afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+const tick = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+function deps(
+    over: Partial<InstallerDeps> = {},
+): InstallerDeps & { calls: number; logs: string[] } {
+    const state = { calls: 0, logs: [] as string[], installed: false };
+    const d: InstallerDeps = {
+        isInstalled: () => state.installed,
+        runInstall: async () => {
+            state.calls++;
+            await tick(30);
+            state.installed = true;
+        },
+        lockPath: join(scratch(), 'install.lock'),
+        timeoutMs: 5000,
+        pollMs: 10,
+        skip: false,
+        log: m => state.logs.push(m),
+        ...over,
+    };
+    Object.defineProperty(d, 'calls', { get: () => state.calls });
+    return Object.assign(d, { logs: state.logs }) as InstallerDeps & {
+        calls: number;
+        logs: string[];
+    };
+}
+
+describe('BrowserInstaller', () => {
+    it('runs the installer once for concurrent callers when the browser is missing', async () => {
+        const d = deps();
+        const inst = new BrowserInstaller(d);
+        await Promise.all([1, 2, 3, 4, 5].map(() => inst.ensure()));
+        expect(d.calls).toBe(1);
+        await inst.ensure();
+        expect(d.calls).toBe(1);
+    });
+
+    it('does not invoke the installer when the browser is present', async () => {
+        const d = deps({ isInstalled: () => true });
+        await new BrowserInstaller(d).ensure();
+        expect(d.calls).toBe(0);
+    });
+
+    it('does nothing when skipped (PEDIGREE_SKIP_BROWSER_INSTALL)', async () => {
+        const d = deps({ skip: true });
+        await new BrowserInstaller(d).ensure();
+        expect(d.calls).toBe(0);
+    });
+
+    it('fails with guidance and retries on the next call', async () => {
+        let attempts = 0;
+        const d = deps({
+            runInstall: async () => {
+                attempts++;
+                if (attempts === 1) throw new Error('network down');
+            },
+            isInstalled: () => attempts >= 2,
+        });
+        const inst = new BrowserInstaller(d);
+        await expect(inst.ensure()).rejects.toThrow(/network down/);
+        await expect(inst.ensure()).resolves.toBeUndefined();
+        expect(attempts).toBe(2);
+    });
+
+    it('is single-flight across processes sharing the lock file', async () => {
+        const lockPath = join(scratch(), 'shared.lock');
+        let installed = false;
+        let calls = 0;
+        const shared: Partial<InstallerDeps> = {
+            lockPath,
+            isInstalled: () => installed,
+            runInstall: async () => {
+                calls++;
+                await tick(80);
+                installed = true;
+            },
+        };
+        const a = new BrowserInstaller(deps(shared));
+        const b = new BrowserInstaller(deps(shared));
+        await Promise.all([a.ensure(), b.ensure()]);
+        expect(calls).toBe(1);
+        expect(existsSync(lockPath)).toBe(false);
+    });
+
+    it('breaks a stale lock left by a dead process', async () => {
+        const lockPath = join(scratch(), 'stale.lock');
+        writeFileSync(lockPath, '999999');
+        const old = new Date(Date.now() - 3_600_000);
+        utimesSync(lockPath, old, old);
+        const d = deps({ lockPath, timeoutMs: 1000 });
+        await new BrowserInstaller(d).ensure();
+        expect(d.calls).toBe(1);
+    });
+
+    it('times out the install and releases the lock', async () => {
+        const lockPath = join(scratch(), 'slow.lock');
+        const d = deps({
+            lockPath,
+            timeoutMs: 50,
+            runInstall: () => new Promise<void>(() => undefined),
+        });
+        await expect(new BrowserInstaller(d).ensure()).rejects.toThrow(
+            /timed out/i,
+        );
+        expect(existsSync(lockPath)).toBe(false);
+    });
+
+    it('logs only through the log function (never stdout)', async () => {
+        const d = deps();
+        const written: string[] = [];
+        const orig = process.stdout.write.bind(process.stdout);
+        process.stdout.write = ((c: string | Uint8Array) => {
+            written.push(String(c));
+            return true;
+        }) as typeof process.stdout.write;
+        try {
+            await new BrowserInstaller(d).ensure();
+        } finally {
+            process.stdout.write = orig;
+        }
+        expect(written.join('')).not.toMatch(/install/i);
+        expect(d.logs.join(' ')).toMatch(/install/i);
+    });
+});
+
+describe('real installer', () => {
+    it('detects the already-installed browser and the real install command is a no-op', async () => {
+        const inst = createBrowserInstaller({});
+        const t0 = Date.now();
+        await inst.ensure();
+        const d = inst.deps;
+        expect(d.isInstalled()).toBe(true);
+        await d.runInstall();
+        expect(Date.now() - t0).toBeLessThan(60_000);
+    }, 90_000);
+});
+
+describe('OpxRenderer + installer', () => {
+    const req = {
+        xml: datasetToInvitae(SIMPLE, new Date('2026-06-01T00:00:00Z')),
+        format: 'svg' as const,
+        dpi: 150 as const,
+        legend: true,
+        maxDimension: 2000,
+    };
+
+    it('waits for an in-progress install, then renders', async () => {
+        const d = deps({ isInstalled: () => true });
+        let release!: () => void;
+        const gate = new Promise<void>(r => (release = r));
+        const installer = { ensure: () => gate };
+        const r = new OpxRenderer(configFromEnv(), installer);
+        try {
+            const job = r.render(req);
+            await tick(100);
+            expect(r.stats().browserRunning).toBe(false);
+            release();
+            expect((await job).individualCount).toBe(SIMPLE.length);
+        } finally {
+            await r.close();
+        }
+        expect(d.calls).toBe(0);
+    });
+
+    it('returns an actionable error when the install fails, and retries on the next render', async () => {
+        let n = 0;
+        const installer = {
+            ensure: async () => {
+                n++;
+                if (n === 1) throw new Error('disk full');
+            },
+        };
+        const r = new OpxRenderer(configFromEnv(), installer);
+        try {
+            const err = await r.render(req).catch((e: unknown) => e);
+            expect(err).toBeInstanceOf(PedigreeError);
+            expect((err as PedigreeError).message).toMatch(
+                /disk full[\s\S]*PEDIGREE_CHROMIUM_PATH/,
+            );
+            expect((await r.render(req)).individualCount).toBe(SIMPLE.length);
+            expect(n).toBe(2);
+        } finally {
+            await r.close();
+        }
+    });
+
+    it('stops waiting after the render timeout', async () => {
+        const installer = { ensure: () => new Promise<void>(() => undefined) };
+        const r = new OpxRenderer(
+            { ...configFromEnv(), renderTimeoutMs: 100 },
+            installer,
+        );
+        try {
+            await expect(r.render(req)).rejects.toMatchObject({
+                code: 'timeout',
+            });
+        } finally {
+            await r.close();
+        }
+    });
+
+    it('skips the installer when PEDIGREE_CHROMIUM_PATH is set', async () => {
+        let n = 0;
+        const installer = {
+            ensure: async () => {
+                n++;
+            },
+        };
+        const r = new OpxRenderer(
+            { ...configFromEnv(), chromiumPath: '/nonexistent/chrome' },
+            installer,
+        );
+        await r.render(req).catch(() => undefined);
+        await r.close();
+        expect(n).toBe(0);
+    });
+});

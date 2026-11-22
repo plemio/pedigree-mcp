@@ -53,6 +53,7 @@ function createServer(): McpServer {
 }
 
 async function main(): Promise<void> {
+    renderer.prepare();
     const shutdown = (): void => {
         void renderer.close().finally(() => process.exit(0));
     };

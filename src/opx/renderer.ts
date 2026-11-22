@@ -6,6 +6,10 @@ import {
 } from 'playwright-core';
 import { fileURLToPath } from 'node:url';
 import { PedigreeError, mapOpxError } from './errors.js';
+import {
+    createBrowserInstaller,
+    type BrowserEnsurer,
+} from './browser-install.js';
 import { startStaticServer, type StaticServer } from './static-server.js';
 import {
     PAGE_INIT_SCRIPT,
@@ -151,7 +155,20 @@ export class OpxRenderer {
     private launches = 0;
     private peakPages = 0;
 
-    constructor(readonly config: RendererConfig = configFromEnv()) {}
+    constructor(
+        readonly config: RendererConfig = configFromEnv(),
+        private readonly installer: BrowserEnsurer = createBrowserInstaller(),
+    ) {}
+
+    /** Kicks off the browser install in the background (non-blocking); failures surface on the next render. */
+    prepare(): void {
+        if (this.config.chromiumPath) return;
+        this.installer
+            .ensure()
+            .catch((e: unknown) =>
+                console.error(`pedigree-mcp: ${(e as Error).message}`),
+            );
+    }
 
     stats(): RendererStats {
         return {
@@ -298,6 +315,17 @@ export class OpxRenderer {
     }
 
     private async launch(): Promise<void> {
+        if (!this.config.chromiumPath) {
+            try {
+                await this.withTimeout(this.installer.ensure());
+            } catch (e) {
+                if (e instanceof PedigreeError) throw e;
+                throw new PedigreeError(
+                    'render_failed',
+                    `Chromium is not installed and the automatic install failed (${(e as Error).message}). It will be retried on the next call; otherwise install it with "node node_modules/playwright-core/cli.js install chromium-headless-shell" or set PEDIGREE_CHROMIUM_PATH.`,
+                );
+            }
+        }
         this.server = await startStaticServer(this.config.opxRoot);
         try {
             const browser = await chromium.launch({
