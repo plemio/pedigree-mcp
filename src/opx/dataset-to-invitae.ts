@@ -26,6 +26,7 @@ export interface OpxTest {
 export interface OpxPerson {
     id: number;
     key: string;
+    placeholder?: boolean;
     name: string;
     gender: 0 | 1 | 2;
     sexAtBirth?: 'AMAB' | 'AFAB' | 'UAAB';
@@ -51,6 +52,7 @@ export interface OpxFam {
     kids: number[];
     consanguinity: boolean;
     relationDegree?: string;
+    placeholderUnion?: boolean;
     ex: boolean;
 }
 
@@ -84,9 +86,21 @@ const NOT_RENDERED = [
 
 const GENE_TEST = /^(.+)_gene_test$/;
 
-const GENDER_GLYPH: Record<string, 0 | 1 | 2> = { M: 0, TM: 0, F: 1, TF: 1, U: 2, NB: 2, GNC: 2 };
+const GENDER_GLYPH: Record<string, 0 | 1 | 2> = {
+    M: 0,
+    TM: 0,
+    F: 1,
+    TF: 1,
+    U: 2,
+    NB: 2,
+    GNC: 2,
+};
 const SEX_GLYPH: Record<Individual['sex'], 0 | 1 | 2> = { M: 0, F: 1, U: 2 };
-const SAAB: Record<Individual['sex'], 'AMAB' | 'AFAB' | 'UAAB'> = { M: 'AMAB', F: 'AFAB', U: 'UAAB' };
+const SAAB: Record<Individual['sex'], 'AMAB' | 'AFAB' | 'UAAB'> = {
+    M: 'AMAB',
+    F: 'AFAB',
+    U: 'UAAB',
+};
 
 function yearsLabel(n: number): string {
     return `${Math.max(0, Math.round(n))} yrs`;
@@ -96,9 +110,16 @@ function classify(result: string): string {
     return result === 'P' ? 'P' : result === 'N' ? 'NEG' : '';
 }
 
-function buildPerson(ind: Individual, id: number, palette: Map<string, string>, now: Date): OpxPerson {
+function buildPerson(
+    ind: Individual,
+    id: number,
+    palette: Map<string, string>,
+    now: Date,
+): OpxPerson {
     const identity = typeof ind.gender === 'string' ? ind.gender : undefined;
-    const gender = identity ? GENDER_GLYPH[identity] ?? SEX_GLYPH[ind.sex] : SEX_GLYPH[ind.sex];
+    const gender = identity
+        ? (GENDER_GLYPH[identity] ?? SEX_GLYPH[ind.sex])
+        : SEX_GLYPH[ind.sex];
     const saab = ind.sex_assigned_at_birth ?? ind.sex;
 
     let status: OpxPerson['status'] = '0';
@@ -116,17 +137,20 @@ function buildPerson(ind: Individual, id: number, palette: Map<string, string>, 
     let age = '';
     let ageAtDeath = '';
     if (status === '1') {
-        if (typeof ind.age === 'number') ageAtDeath = String(Math.round(ind.age));
+        if (typeof ind.age === 'number')
+            ageAtDeath = String(Math.round(ind.age));
         else if (typeof ind.yob === 'number' && typeof ind.yod === 'number')
             ageAtDeath = String(ind.yod - ind.yob);
     } else if (status === '0') {
         if (typeof ind.age === 'number') age = yearsLabel(ind.age);
-        else if (typeof ind.yob === 'number') age = yearsLabel(now.getUTCFullYear() - ind.yob);
+        else if (typeof ind.yob === 'number')
+            age = yearsLabel(now.getUTCFullYear() - ind.yob);
     }
 
     const conditions: OpxCondition[] = [];
     for (const c of ind.conditions ?? []) {
-        if (!palette.has(c.name)) palette.set(c.name, COLOR_CODES[palette.size % COLOR_CODES.length]);
+        if (!palette.has(c.name))
+            palette.set(c.name, COLOR_CODES[palette.size % COLOR_CODES.length]);
         if (conditions.some(x => x.name === c.name)) continue;
         conditions.push({
             name: c.name,
@@ -138,7 +162,13 @@ function buildPerson(ind: Individual, id: number, palette: Map<string, string>, 
     const tests: OpxTest[] = [];
     for (const [key, value] of Object.entries(ind)) {
         const match = GENE_TEST.exec(key);
-        if (!match || typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+        if (
+            !match ||
+            typeof value !== 'object' ||
+            value === null ||
+            Array.isArray(value)
+        )
+            continue;
         const result = (value as { result?: string }).result ?? '-';
         const classification = classify(result);
         if (!classification) continue;
@@ -157,11 +187,19 @@ function buildPerson(ind: Individual, id: number, palette: Map<string, string>, 
         age,
         ageAtDeath,
         carrier: ind.carrier === true || ind.obligate_carrier === true,
-        adoption: ind.noparents === true || ind.adoption_type === 'in' || ind.adoption_type === 'foster' ? 1 : 0,
+        adoption:
+            ind.noparents === true ||
+            ind.adoption_type === 'in' ||
+            ind.adoption_type === 'foster'
+                ? 1
+                : 0,
         adoptionFrom: ind.adoption_type === 'out' ? 1 : 0,
         ashkenazi: ind.ashkenazi === 1,
         ...(ind.art_type && {
-            artRole: ind.art_type === 'surrogate' ? ('Surrogate (S)' as const) : ('Gamete donor (D)' as const),
+            artRole:
+                ind.art_type === 'surrogate'
+                    ? ('Surrogate (S)' as const)
+                    : ('Gamete donor (D)' as const),
         }),
         conditions,
         tests,
@@ -183,7 +221,9 @@ function checkReferences(dataset: Individual[]): Map<string, Individual> {
         for (const ref of [ind.mother, ind.father]) {
             if (ref === undefined) continue;
             if (ref === ind.name)
-                throw new DatasetConversionError(`"${ind.name}" cannot be their own parent.`);
+                throw new DatasetConversionError(
+                    `"${ind.name}" cannot be their own parent.`,
+                );
             if (!byName.has(ref))
                 throw new DatasetConversionError(
                     `"${ind.name}" references the unknown parent "${ref}". Add an individual named "${ref}" or fix the reference. Valid names: ${valid}.`,
@@ -193,7 +233,10 @@ function checkReferences(dataset: Individual[]): Map<string, Individual> {
     return byName;
 }
 
-function ancestorsOf(start: string, byName: Map<string, Individual>): Set<string> {
+function ancestorsOf(
+    start: string,
+    byName: Map<string, Individual>,
+): Set<string> {
     const seen = new Set<string>();
     const stack = [start];
     while (stack.length) {
@@ -217,30 +260,95 @@ function assertNoCycles(byName: Map<string, Individual>): void {
     }
 }
 
-function assertConnected(model: OpxModel, probandId: number): void {
-    const parent = new Map<number, number>();
+function components(model: OpxModel): Map<number, number[]> {
+    const parent = new Map<number, number>(model.people.map(p => [p.id, p.id]));
     const find = (x: number): number => {
         let r = x;
-        while (parent.get(r) !== undefined && parent.get(r) !== r) r = parent.get(r)!;
+        while (parent.get(r) !== r) r = parent.get(r)!;
         parent.set(x, r);
         return r;
     };
-    for (const p of model.people) parent.set(p.id, p.id);
     for (const f of model.fams) {
-        const members = [f.mother, f.father, ...f.kids].filter((x): x is number => x !== undefined);
+        const members = [f.mother, f.father, ...f.kids].filter(
+            (x): x is number => x !== undefined,
+        );
         for (const m of members.slice(1)) parent.set(find(m), find(members[0]));
     }
-    const root = find(probandId);
-    const lost = model.people.filter(p => find(p.id) !== root).map(p => p.key);
-    if (lost.length)
-        throw new DatasetConversionError(
-            `Individuals not connected to the proband's family: ${lost.join(', ')}. A pedigree must be one connected family: link each of them through mother/father references (or as parents/children of someone already in the family), or remove them.`,
-        );
+    const groups = new Map<number, number[]>();
+    for (const p of model.people)
+        groups.set(find(p.id), [...(groups.get(find(p.id)) ?? []), p.id]);
+    return groups;
 }
 
-export function buildOpxModel(dataset: Individual[], now: Date = new Date(), options: ModelOptions = {}): OpxModel {
+const blankPerson = (id: number, gender: 0 | 1): OpxPerson => ({
+    id,
+    key: `__placeholder${id}`,
+    placeholder: true,
+    name: '',
+    gender,
+    pat: false,
+    status: '0',
+    fetus: false,
+    age: '',
+    ageAtDeath: '',
+    carrier: false,
+    adoption: 0,
+    adoptionFrom: 0,
+    ashkenazi: false,
+    conditions: [],
+    tests: [],
+    siblings: new Map(),
+});
+
+/**
+ * OPX only accepts ONE connected graph. Unrelated groups are hung under a single anonymous
+ * placeholder couple (alongside the first founder of the proband's family) and reported as a warning.
+ */
+function joinDisconnected(model: OpxModel): void {
+    const groups = components(model);
+    const mainRoot = [...groups.entries()].find(([, ids]) =>
+        ids.includes(0),
+    )![0];
+    const others = [...groups.entries()].filter(([root]) => root !== mainRoot);
+    if (!others.length) return;
+    const isChild = new Set(model.fams.flatMap(f => f.kids));
+    const founderOf = (ids: number[]): number =>
+        ids.find(id => !isChild.has(id)) ?? ids[0];
+    const roots = [
+        founderOf(groups.get(mainRoot)!),
+        ...others.map(([, ids]) => founderOf(ids)),
+    ];
+    const nextId = model.people.length;
+    model.people.push(blankPerson(nextId, 0), blankPerson(nextId + 1, 1));
+    for (const a of roots)
+        for (const b of roots)
+            if (a !== b) model.people.find(p => p.id === a)!.siblings.set(b, 0);
+    model.fams.push({
+        id: `f${model.fams.length}`,
+        father: nextId,
+        mother: nextId + 1,
+        kids: roots,
+        consanguinity: false,
+        ex: false,
+        placeholderUnion: true,
+    });
+    const names = others.flatMap(([, ids]) =>
+        ids.map(id => model.people.find(p => p.id === id)!.key),
+    );
+    model.warnings.push(
+        `${names.join(', ')} ${names.length > 1 ? 'are' : 'is'} not related to the proband's family in the data (no mother/father link). OPX draws a single connected family, so they are attached through anonymous placeholder parents and appear as siblings of ${model.people.find(p => p.id === roots[0])!.key}. Add the real mother/father links to draw the true relationships.`,
+    );
+}
+
+export function buildOpxModel(
+    dataset: Individual[],
+    now: Date = new Date(),
+    options: ModelOptions = {},
+): OpxModel {
     if (!Array.isArray(dataset) || dataset.length === 0)
-        throw new DatasetConversionError('dataset must be a non-empty array of individuals.');
+        throw new DatasetConversionError(
+            'dataset must be a non-empty array of individuals.',
+        );
 
     const byName = checkReferences(dataset);
     assertNoCycles(byName);
@@ -248,25 +356,42 @@ export function buildOpxModel(dataset: Individual[], now: Date = new Date(), opt
 
     const probands = dataset.filter(i => i.proband);
     if (probands.length > 1)
-        warnings.push(`Several individuals are flagged proband (${probands.map(p => p.name).join(', ')}); only "${probands[0].name}" is marked.`);
+        warnings.push(
+            `Several individuals are flagged proband (${probands.map(p => p.name).join(', ')}); only "${probands[0].name}" is marked.`,
+        );
     const probandName = probands[0]?.name ?? dataset[0].name;
-    const ordered = [dataset.find(i => i.name === probandName)!, ...dataset.filter(i => i.name !== probandName)];
+    const ordered = [
+        dataset.find(i => i.name === probandName)!,
+        ...dataset.filter(i => i.name !== probandName),
+    ];
 
     const palette = new Map<string, string>();
     for (const ind of dataset)
         for (const c of ind.conditions ?? [])
-            if (!palette.has(c.name)) palette.set(c.name, COLOR_CODES[palette.size % COLOR_CODES.length]);
+            if (!palette.has(c.name))
+                palette.set(
+                    c.name,
+                    COLOR_CODES[palette.size % COLOR_CODES.length],
+                );
     const people = ordered.map((ind, i) => buildPerson(ind, i, palette, now));
     people[0].pat = true;
     const idByName = new Map(people.map(p => [p.key, p.id]));
     const personById = new Map(people.map(p => [p.id, p]));
 
     // Group children by (mother, father) pair: one fam per union.
-    const unions = new Map<string, { mother?: string; father?: string; kids: Individual[] }>();
+    const unions = new Map<
+        string,
+        { mother?: string; father?: string; kids: Individual[] }
+    >();
     for (const ind of ordered) {
         if (!ind.mother && !ind.father) continue;
         const key = `${ind.mother ?? ''}|${ind.father ?? ''}`;
-        if (!unions.has(key)) unions.set(key, { mother: ind.mother, father: ind.father, kids: [] });
+        if (!unions.has(key))
+            unions.set(key, {
+                mother: ind.mother,
+                father: ind.father,
+                kids: [],
+            });
         unions.get(key)!.kids.push(ind);
     }
 
@@ -274,9 +399,14 @@ export function buildOpxModel(dataset: Individual[], now: Date = new Date(), opt
     for (const ind of dataset)
         for (const field of NOT_RENDERED)
             if (ind[field] !== undefined && ind[field] !== false)
-                unsupported.set(field, [...(unsupported.get(field) ?? []), ind.name]);
+                unsupported.set(field, [
+                    ...(unsupported.get(field) ?? []),
+                    ind.name,
+                ]);
     for (const [field, names] of unsupported)
-        warnings.push(`"${field}" (${names.join(', ')}) is accepted but not drawn: OPX has no symbol for it.`);
+        warnings.push(
+            `"${field}" (${names.join(', ')}) is accepted but not drawn: OPX has no symbol for it.`,
+        );
 
     const divorced = new Set(dataset.filter(i => i.divorced).map(i => i.name));
     const fams: OpxFam[] = [];
@@ -299,15 +429,20 @@ export function buildOpxModel(dataset: Individual[], now: Date = new Date(), opt
             kids,
             consanguinity,
             ...(degree && { relationDegree: degree }),
-            ex: (!!u.mother && divorced.has(u.mother)) || (!!u.father && divorced.has(u.father)),
+            ex:
+                (!!u.mother && divorced.has(u.mother)) ||
+                (!!u.father && divorced.has(u.father)),
         });
 
         for (const a of u.kids)
             for (const b of u.kids) {
                 if (a === b) continue;
-                const twin = (field: 'mztwin' | 'dztwin') => a[field] !== undefined && a[field] === b[field];
+                const twin = (field: 'mztwin' | 'dztwin') =>
+                    a[field] !== undefined && a[field] === b[field];
                 const type = twin('mztwin') ? 2 : twin('dztwin') ? 1 : 0;
-                personById.get(idByName.get(a.name)!)!.siblings.set(idByName.get(b.name)!, type);
+                personById
+                    .get(idByName.get(a.name)!)!
+                    .siblings.set(idByName.get(b.name)!, type);
             }
     }
 
@@ -315,12 +450,21 @@ export function buildOpxModel(dataset: Individual[], now: Date = new Date(), opt
         const groups = new Map<string, Individual[]>();
         for (const ind of dataset) {
             const marker = ind[field];
-            if (typeof marker === 'string') groups.set(marker, [...(groups.get(marker) ?? []), ind]);
+            if (typeof marker === 'string')
+                groups.set(marker, [...(groups.get(marker) ?? []), ind]);
         }
         for (const [marker, members] of groups) {
-            const pairs = new Set(members.map(m => `${m.mother ?? ''}|${m.father ?? ''}`));
-            if (members.length < 2 || pairs.size > 1 || members.some(m => !m.mother && !m.father))
-                warnings.push(`${field} "${marker}" (${members.map(m => m.name).join(', ')}) is ignored: twins must share the same mother and father.`);
+            const pairs = new Set(
+                members.map(m => `${m.mother ?? ''}|${m.father ?? ''}`),
+            );
+            if (
+                members.length < 2 ||
+                pairs.size > 1 ||
+                members.some(m => !m.mother && !m.father)
+            )
+                warnings.push(
+                    `${field} "${marker}" (${members.map(m => m.name).join(', ')}) is ignored: twins must share the same mother and father.`,
+                );
         }
     }
 
@@ -330,17 +474,23 @@ export function buildOpxModel(dataset: Individual[], now: Date = new Date(), opt
         conditions: [...palette].map(([name, color]) => ({ name, color })),
         warnings,
     };
-    if (!options.allowDisconnected) assertConnected(model, people[0].id);
+    if (!options.allowDisconnected) joinDisconnected(model);
     return model;
 }
 
 const esc = (s: string): string =>
-    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    s
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
 
 function personXml(p: OpxPerson): string {
     const notes: string[] = [];
     const note = (title: string, value: string) =>
-        notes.push(`<note id="${notes.length + 1}" note_id="${notes.length + 1}" value="${esc(value)}" string_type="composite" string_title="${esc(title)}" string_value="${esc(value)}"/>`);
+        notes.push(
+            `<note id="${notes.length + 1}" note_id="${notes.length + 1}" value="${esc(value)}" string_type="composite" string_title="${esc(title)}" string_value="${esc(value)}"/>`,
+        );
     if (p.sexAtBirth) note('Sex assigned at birth', p.sexAtBirth);
     if (p.artRole) note('Assisted reproduction', p.artRole);
     if (p.ashkenazi) note('Ethnicity', 'Ashkenazi Jewish');
@@ -388,7 +538,10 @@ const pad = (n: number): string => String(n).padStart(2, '0');
 const stamp = (d: Date): string =>
     `${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/${d.getUTCFullYear()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 
-export function modelToInvitae(model: OpxModel, now: Date = new Date()): string {
+export function modelToInvitae(
+    model: OpxModel,
+    now: Date = new Date(),
+): string {
     const t = stamp(now);
     return (
         `<?xml version="1.0" encoding="UTF-8"?><tree created="${t}" opened="${t}" condition_mask="null" purpose="10000" guid="00000000-0000-4000-8000-000000000001">` +
@@ -399,6 +552,10 @@ export function modelToInvitae(model: OpxModel, now: Date = new Date()): string 
     );
 }
 
-export function datasetToInvitae(dataset: Individual[], now: Date = new Date(), options: ModelOptions = {}): string {
+export function datasetToInvitae(
+    dataset: Individual[],
+    now: Date = new Date(),
+    options: ModelOptions = {},
+): string {
     return modelToInvitae(buildOpxModel(dataset, now, options), now);
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env tsx
-import { PedigreeRenderer } from '../src/renderer/pedigree-renderer.js';
+import { generatePedigree } from '../src/tools/generate-pedigree.js';
+import { OpxRenderer, configFromEnv } from '../src/opx/renderer.js';
 import type { Individual } from '../src/types.js';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -9,11 +10,19 @@ if (!fs.existsSync(outputDir)) {
     fs.mkdirSync(outputDir, { recursive: true });
 }
 
+const renderer = new OpxRenderer(configFromEnv());
+
 async function generateScenario(name: string, dataset: Individual[], options = {}) {
     console.log(`Generating: ${name}...`);
-    const renderer = new PedigreeRenderer(dataset, options);
-    const pngBuffer = await renderer.render();
-    fs.writeFileSync(path.join(outputDir, `${name}.png`), pngBuffer);
+    void options;
+    const result = await generatePedigree({ dataset }, renderer);
+    const image = result.content.find(c => c.type === 'image');
+    if (!image || image.type !== 'image') {
+        const text = result.content.map(c => (c.type === 'text' ? c.text : '')).join(' ');
+        console.error(`  skipped ${name}: ${text}`);
+        return;
+    }
+    fs.writeFileSync(path.join(outputDir, `${name}.png`), Buffer.from(image.data, 'base64'));
 }
 
 async function main() {
@@ -230,7 +239,8 @@ async function main() {
         { name: 'Partner2', sex: 'M', top_level: true },
     ], { labels: ['age', 'generation'] });
 
-    console.log(`\n✅ Generated 21 scenario diagrams in ${outputDir}`);
+    await renderer.close();
+    console.log(`\n✅ Generated scenario diagrams in ${outputDir}`);
 }
 
 main().catch(console.error);

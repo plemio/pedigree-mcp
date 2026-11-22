@@ -5,7 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0]
+
+### Changed (BREAKING runtime requirements)
+- The d3/jsdom/sharp renderer is gone. Layout and drawing are delegated to open-pedigree-xml (OPX 96a3404, vendored unmodified in `vendor/opx/`, LGPL-2.1) running in headless Chromium through `playwright-core` 1.62.0. Chromium is required (`chromium-headless-shell` rev 1234, or `PEDIGREE_CHROMIUM_PATH`).
+- Chromium starts lazily, closes after 3 idle minutes, uses 1 page (a 2nd only for concurrent renders, max 2, further requests queue), and every page is reloaded after each render.
+- Output looks different (OPX glyphs and layout). Same MCP content shape: text summary + PNG image block, or text summary + `<svg` text block.
+
+### Added
+- `xml` input (OPX/Invitae XML) as an alternative to the JSON `dataset` (exactly one required).
+- JSON input also returns the generated OPX XML as an extra text block.
+- `dpi`, `max_dimension` and `legend` parameters.
+- Actionable tool errors for unknown parents, duplicate names, cycles, disconnected pedigrees, invalid XML and timeouts.
+- `get_pedigree_documentation` returns a JSON section plus OPX `LLMInstructions.md`.
+- Env configuration: `PEDIGREE_CHROMIUM_PATH`, `PEDIGREE_IDLE_MS`, `PEDIGREE_MAX_PAGES`, `PEDIGREE_RENDER_TIMEOUT_MS`, `PEDIGREE_CHROMIUM_ARGS`.
+
+### Fixed
+- Complex pedigrees (twins, consanguinity, serial marriages, single parents) no longer overlap or misplace people; no exponential ancestor walk; nothing written to stdout in stdio mode.
+
+### Deprecated / ignored
+- `width`, `height`, `symbol_size`, `background`, `labels` (accepted, ignored with a warning). Fields without an OPX symbol (`birth_order`, `consultand`, `anticipation`, `infertility`, `no_children_by_choice`, `ectopic`, `gene_copy_number`, `relationship_type`, `terminated_age`, `generation`) are accepted and reported as warnings.
+
 ## [Unreleased]
+
+(see 2.0.0 below for the OPX engine migration)
+
 
 ### Added
 - **Enhanced Bennett 2008/2022 Standard Compliance - 29 New Features Implemented (100% Compliance)**

@@ -1,0 +1,17 @@
+pedigree-mcp
+Copyright (c) zzgael. MIT licensed (see LICENSE).
+
+This distribution bundles, UNMODIFIED, a build of open-pedigree-xml (OPX), a fork of
+PhenoTips open-pedigree, in vendor/opx/:
+
+  Project:   https://github.com/faliwar/open-pedigree-xml
+  Commit:    96a340451d287044dcb1b5eae89c5519df25b473 (see vendor/opx/OPX_COMMIT)
+  License:   GNU Lesser General Public License, version 2.1 (vendor/opx/LICENSE)
+  Copyright: the PhenoTips / open-pedigree and open-pedigree-xml authors
+
+vendor/opx/ is a separate work under the LGPL-2.1. It is only loaded at runtime by a headless
+Chromium page served from 127.0.0.1; none of its code is linked into or modified by pedigree-mcp.
+To use a different build, replace the contents of vendor/opx/ with your own copy of OPX.
+The corresponding source of the bundled version is available at the repository and commit above.
+
+LLMInstructions.md in vendor/opx/ is returned verbatim by the get_pedigree_documentation tool.

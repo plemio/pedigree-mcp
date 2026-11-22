@@ -15,7 +15,7 @@ Each individual: \`name\` (unique, referenced by others), \`sex\` ("M" | "F" | "
 
 - Links: \`mother\` / \`father\` = the name of the parent. Siblings share the same mother AND father. Several unions (serial marriages, half-siblings) are fine: just reference the right pair. A child with only one known parent is fine too (leave the other out).
 - Founders (no known parents): \`top_level: true\` (informational) and no mother/father.
-- ALL individuals must be connected to the proband's family through parent/child links; unrelated people are rejected with a message naming them.
+- OPX draws ONE connected family. Individuals with no parent/child link to the proband's family (e.g. a spouse with no children, unrelated people) are attached through anonymous placeholder parents and a warning names them: prefer adding the real mother/father links (a couple is expressed by giving them a child).
 - Label and demographics: \`display_name\`, \`proband\` (index case, first one wins), \`age\`, \`yob\`, \`status\` (0 alive, 1 deceased; for a deceased person \`age\` is read as age at death, or \`yob\`+\`yod\`).
 - Conditions: \`conditions: [{"name":"Breast cancer","age":42}]\`. Each distinct condition name gets its own colour (fill, legend, age at diagnosis). Several conditions split the symbol.
 - Twins: same \`mztwin\` value (identical) or \`dztwin\` value (fraternal) on siblings sharing the same mother and father.
@@ -48,6 +48,9 @@ Each individual: \`name\` (unique, referenced by others), \`sex\` ("M" | "F" | "
 `;
 
 export function getDocumentation(): string {
-    const instructions = readFileSync(new URL('../../vendor/opx/LLMInstructions.md', import.meta.url), 'utf8');
+    const instructions = readFileSync(
+        new URL('../../vendor/opx/LLMInstructions.md', import.meta.url),
+        'utf8',
+    );
     return JSON_FORMAT + instructions;
 }

@@ -1,28 +1,54 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { OpxRenderer, configFromEnv, type RenderOutput, type PersonBox } from '../src/opx/renderer.js';
+import {
+    OpxRenderer,
+    configFromEnv,
+    type RenderOutput,
+    type PersonBox,
+} from '../src/opx/renderer.js';
 import { datasetToInvitae } from '../src/opx/dataset-to-invitae.js';
 import { PedigreeError } from '../src/opx/errors.js';
 import { COMPLEX, SIMPLE } from './fixtures.js';
 
-const fixture = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+const fixture = (name: string): string =>
+    readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const count = (xml: string): number => (xml.match(/<indi\b/g) ?? []).length;
 const NOW = new Date('2026-06-01T00:00:00Z');
 
 const renderer = new OpxRenderer(configFromEnv());
 afterAll(() => renderer.close());
 
-const svgReq = (xml: string) => ({ xml, format: 'svg' as const, dpi: 150 as const, legend: true, maxDimension: 4000 });
-const pngReq = (xml: string, maxDimension = 2048) => ({ xml, format: 'png' as const, dpi: 150 as const, legend: true, maxDimension });
+const svgReq = (xml: string) => ({
+    xml,
+    format: 'svg' as const,
+    dpi: 150 as const,
+    legend: true,
+    maxDimension: 4000,
+});
+const pngReq = (xml: string, maxDimension = 2048) => ({
+    xml,
+    format: 'png' as const,
+    dpi: 150 as const,
+    legend: true,
+    maxDimension,
+});
 
 function overlaps(a: PersonBox, b: PersonBox): boolean {
     const eps = 1;
-    return a.x + eps < b.x + b.width && b.x + eps < a.x + a.width && a.y + eps < b.y + b.height && b.y + eps < a.y + a.height;
+    return (
+        a.x + eps < b.x + b.width &&
+        b.x + eps < a.x + a.width &&
+        a.y + eps < b.y + b.height &&
+        b.y + eps < a.y + a.height
+    );
 }
 function assertNoOverlap(boxes: PersonBox[]): void {
     for (let i = 0; i < boxes.length; i++)
         for (let j = i + 1; j < boxes.length; j++)
-            expect(overlaps(boxes[i], boxes[j]), `persons ${boxes[i].id} and ${boxes[j].id} overlap`).toBe(false);
+            expect(
+                overlaps(boxes[i], boxes[j]),
+                `persons ${boxes[i].id} and ${boxes[j].id} overlap`,
+            ).toBe(false);
 }
 function assertSvg(out: RenderOutput): void {
     expect(out.svg).toBeDefined();
@@ -33,7 +59,10 @@ function assertSvg(out: RenderOutput): void {
 
 const CORPUS: Array<[string, () => string]> = [
     ['simple dataset', () => datasetToInvitae(SIMPLE, NOW)],
-    ['complex dataset (twins, consanguinity, adoption, serial marriage)', () => datasetToInvitae(COMPLEX, NOW)],
+    [
+        'complex dataset (twins, consanguinity, adoption, serial marriage)',
+        () => datasetToInvitae(COMPLEX, NOW),
+    ],
     ['OPX sample.xml', () => fixture('sample.xml')],
     ['big.xml (160+ people)', () => fixture('big.xml')],
 ];
@@ -52,14 +81,21 @@ describe('OpxRenderer corpus', () => {
     }
 
     it('renders PNG with the PNG signature and dimensions within max_dimension', async () => {
-        const out = await renderer.render(pngReq(datasetToInvitae(COMPLEX, NOW), 1200));
-        expect(out.png!.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+        const out = await renderer.render(
+            pngReq(datasetToInvitae(COMPLEX, NOW), 1200),
+        );
+        expect(out.png!.subarray(0, 8).toString('hex')).toBe(
+            '89504e470d0a1a0a',
+        );
         expect(Math.max(out.width, out.height)).toBeLessThanOrEqual(1200);
         expect(out.generationCount).toBeGreaterThanOrEqual(4);
     });
 
     it('scales SVG width/height to max_dimension but keeps the viewBox', async () => {
-        const out = await renderer.render({ ...svgReq(fixture('sample.xml')), maxDimension: 800 });
+        const out = await renderer.render({
+            ...svgReq(fixture('sample.xml')),
+            maxDimension: 800,
+        });
         expect(Math.max(out.width, out.height)).toBeLessThanOrEqual(800);
         expect(out.svg).toMatch(/viewBox="/);
     });
@@ -67,7 +103,10 @@ describe('OpxRenderer corpus', () => {
     it('draws the legend only when asked', async () => {
         const xml = datasetToInvitae(SIMPLE, NOW);
         const withLegend = await renderer.render(svgReq(xml));
-        const without = await renderer.render({ ...svgReq(xml), legend: false });
+        const without = await renderer.render({
+            ...svgReq(xml),
+            legend: false,
+        });
         expect(withLegend.svg).toContain('Breast cancer');
         expect(without.svg).not.toContain('Breast cancer');
     });
@@ -84,7 +123,9 @@ describe('OpxRenderer corpus', () => {
 
 describe('OpxRenderer errors', () => {
     it('maps malformed XML to invalid_xml and keeps working afterwards', async () => {
-        await expect(renderer.render(svgReq('<tree><indi'))).rejects.toMatchObject({ code: 'invalid_xml' });
+        await expect(
+            renderer.render(svgReq('<tree><indi')),
+        ).rejects.toMatchObject({ code: 'invalid_xml' });
         const ok = await renderer.render(svgReq(datasetToInvitae(SIMPLE, NOW)));
         expect(ok.individualCount).toBe(SIMPLE.length);
     });
@@ -95,13 +136,20 @@ describe('OpxRenderer errors', () => {
             NOW,
             { allowDisconnected: true },
         );
-        await expect(renderer.render(svgReq(xml))).rejects.toMatchObject({ code: 'disconnected' });
+        await expect(renderer.render(svgReq(xml))).rejects.toMatchObject({
+            code: 'disconnected',
+        });
     });
 
     it('times out slow renders with an actionable message and recycles the page', async () => {
-        const slow = new OpxRenderer({ ...configFromEnv(), renderTimeoutMs: 1 });
+        const slow = new OpxRenderer({
+            ...configFromEnv(),
+            renderTimeoutMs: 1,
+        });
         try {
-            const err = await slow.render(svgReq(fixture('big.xml'))).catch((e: unknown) => e);
+            const err = await slow
+                .render(svgReq(fixture('big.xml')))
+                .catch((e: unknown) => e);
             expect(err).toBeInstanceOf(PedigreeError);
             expect((err as PedigreeError).code).toBe('timeout');
             slow.config.renderTimeoutMs = 60_000;
@@ -117,13 +165,25 @@ describe('OpxRenderer lifecycle', () => {
     it('starts Chromium lazily and stops it after the idle delay, then restarts on demand', async () => {
         const r = new OpxRenderer({ ...configFromEnv(), idleMs: 400 });
         try {
-            expect(r.stats()).toMatchObject({ browserRunning: false, launches: 0 });
+            expect(r.stats()).toMatchObject({
+                browserRunning: false,
+                launches: 0,
+            });
             await r.render(svgReq(datasetToInvitae(SIMPLE, NOW)));
-            expect(r.stats()).toMatchObject({ browserRunning: true, launches: 1 });
+            expect(r.stats()).toMatchObject({
+                browserRunning: true,
+                launches: 1,
+            });
             await new Promise(res => setTimeout(res, 1500));
-            expect(r.stats()).toMatchObject({ browserRunning: false, pages: 0 });
+            expect(r.stats()).toMatchObject({
+                browserRunning: false,
+                pages: 0,
+            });
             await r.render(svgReq(datasetToInvitae(SIMPLE, NOW)));
-            expect(r.stats()).toMatchObject({ browserRunning: true, launches: 2 });
+            expect(r.stats()).toMatchObject({
+                browserRunning: true,
+                launches: 2,
+            });
         } finally {
             await r.close();
         }
@@ -132,7 +192,8 @@ describe('OpxRenderer lifecycle', () => {
     it('uses a single page for sequential renders', async () => {
         const r = new OpxRenderer(configFromEnv());
         try {
-            for (let i = 0; i < 3; i++) await r.render(svgReq(datasetToInvitae(SIMPLE, NOW)));
+            for (let i = 0; i < 3; i++)
+                await r.render(svgReq(datasetToInvitae(SIMPLE, NOW)));
             expect(r.stats().peakPages).toBe(1);
         } finally {
             await r.close();
@@ -147,7 +208,9 @@ describe('OpxRenderer lifecycle', () => {
             await new Promise(res => setTimeout(res, 50));
             expect(r.stats().queued).toBeGreaterThan(0);
             const outs = await Promise.all(jobs);
-            expect(outs.every(o => o.individualCount === COMPLEX.length)).toBe(true);
+            expect(outs.every(o => o.individualCount === COMPLEX.length)).toBe(
+                true,
+            );
             expect(r.stats().peakPages).toBe(2);
             expect(r.stats().queued).toBe(0);
         } finally {

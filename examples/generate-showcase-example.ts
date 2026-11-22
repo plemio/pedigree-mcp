@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { PedigreeRenderer } from '../src/renderer/pedigree-renderer.js';
+import { generatePedigree } from '../src/tools/generate-pedigree.js';
+import { OpxRenderer, configFromEnv } from '../src/opx/renderer.js';
 import type { Individual } from '../src/types.js';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -119,8 +120,12 @@ const dataset: Individual[] = [
 ];
 
 async function main() {
-    const renderer = new PedigreeRenderer(dataset);
-    const pngBuffer = await renderer.render();
+    const renderer = new OpxRenderer(configFromEnv());
+    const result = await generatePedigree({ dataset }, renderer);
+    await renderer.close();
+    const image = result.content.find(c => c.type === 'image');
+    if (!image || image.type !== 'image') throw new Error(JSON.stringify(result.content));
+    const pngBuffer = Buffer.from(image.data, 'base64');
 
     const outputDir = path.join(process.cwd(), 'examples', 'output');
     if (!fs.existsSync(outputDir)) {

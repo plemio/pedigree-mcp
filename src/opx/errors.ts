@@ -28,7 +28,10 @@ export function mapOpxError(raw: string): PedigreeError {
             'disconnected',
             `OPX rejected the pedigree: some individuals are not connected to the proband (disconnected component). Every <indi> must appear in a <fam> (as male, female or child) and all families must form ONE connected graph reachable from the proband. Link relatives through their parents/partners, adding anonymous placeholder individuals for unknown intermediate relatives. ${DOC_HINT}`,
         );
-    const syntax = /error on line (\d+) at column (\d+): ([^\n]*?)(?=\s*Below is|\n|$)/i.exec(text);
+    const syntax =
+        /error on line (\d+) at column (\d+): ([^\n]*?)(?=\s*Below is|\n|$)/i.exec(
+            text,
+        );
     if (syntax)
         return new PedigreeError(
             'invalid_xml',

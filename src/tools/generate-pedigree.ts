@@ -1,5 +1,9 @@
 import type { Individual } from '../types.js';
-import { buildOpxModel, modelToInvitae, DatasetConversionError } from '../opx/dataset-to-invitae.js';
+import {
+    buildOpxModel,
+    modelToInvitae,
+    DatasetConversionError,
+} from '../opx/dataset-to-invitae.js';
 import { PedigreeError } from '../opx/errors.js';
 import type { OpxRenderer } from '../opx/renderer.js';
 
@@ -27,7 +31,13 @@ export interface ToolResult {
     isError?: true;
 }
 
-const DEPRECATED = ['width', 'height', 'symbol_size', 'background', 'labels'] as const;
+const DEPRECATED = [
+    'width',
+    'height',
+    'symbol_size',
+    'background',
+    'labels',
+] as const;
 
 const OPX_ECHO_HEADER =
     'OPX XML of this pedigree. Open or edit it in the open-pedigree-xml web app (import it as Invitae XML), or pass it back as the "xml" parameter to re-render after changes:';
@@ -36,7 +46,10 @@ export function errorResult(message: string): ToolResult {
     return { isError: true, content: [{ type: 'text', text: message }] };
 }
 
-export async function generatePedigree(input: GeneratePedigreeInput, renderer: OpxRenderer): Promise<ToolResult> {
+export async function generatePedigree(
+    input: GeneratePedigreeInput,
+    renderer: OpxRenderer,
+): Promise<ToolResult> {
     const hasDataset = input.dataset !== undefined;
     const hasXml = input.xml !== undefined && input.xml.trim() !== '';
     if (hasDataset === hasXml)
@@ -48,7 +61,10 @@ export async function generatePedigree(input: GeneratePedigreeInput, renderer: O
 
     const warnings: string[] = [];
     const ignored = DEPRECATED.filter(k => input[k] !== undefined);
-    if (ignored.length) warnings.push(`Ignored deprecated parameters: ${ignored.join(', ')} (the OPX engine sizes the drawing; use max_dimension/dpi).`);
+    if (ignored.length)
+        warnings.push(
+            `Ignored deprecated parameters: ${ignored.join(', ')} (the OPX engine sizes the drawing; use max_dimension/dpi).`,
+        );
 
     let xml: string;
     try {
@@ -74,12 +90,22 @@ export async function generatePedigree(input: GeneratePedigreeInput, renderer: O
             (warnings.length ? `\nWarnings:\n- ${warnings.join('\n- ')}` : '');
 
         const content: ToolContent[] = [{ type: 'text', text: summary }];
-        if (out.format === 'svg') content.push({ type: 'text', text: out.svg! });
-        else content.push({ type: 'image', data: out.png!.toString('base64'), mimeType: 'image/png' });
-        if (hasDataset) content.push({ type: 'text', text: `${OPX_ECHO_HEADER}\n${xml}` });
+        if (out.format === 'svg')
+            content.push({ type: 'text', text: out.svg! });
+        else
+            content.push({
+                type: 'image',
+                data: out.png!.toString('base64'),
+                mimeType: 'image/png',
+            });
+        if (hasDataset)
+            content.push({ type: 'text', text: `${OPX_ECHO_HEADER}\n${xml}` });
         return { content };
     } catch (e) {
-        if (e instanceof DatasetConversionError || e instanceof PedigreeError) return errorResult(e.message);
-        return errorResult(`Pedigree generation failed unexpectedly: ${(e as Error).message}`);
+        if (e instanceof DatasetConversionError || e instanceof PedigreeError)
+            return errorResult(e.message);
+        return errorResult(
+            `Pedigree generation failed unexpectedly: ${(e as Error).message}`,
+        );
     }
 }

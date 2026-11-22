@@ -13,7 +13,8 @@ const person = (m: ReturnType<typeof buildOpxModel>, key: string) => {
     if (!p) throw new Error(`no ${key}`);
     return p;
 };
-const idOf = (m: ReturnType<typeof buildOpxModel>, key: string) => person(m, key).id;
+const idOf = (m: ReturnType<typeof buildOpxModel>, key: string) =>
+    person(m, key).id;
 
 describe('dataset-to-invitae: people', () => {
     it('puts the proband at id 0 and maps sex to OPX gender codes', () => {
@@ -22,7 +23,10 @@ describe('dataset-to-invitae: people', () => {
         expect(person(m, 'Kid').pat).toBe(true);
         expect(person(m, 'Dad').gender).toBe(0);
         expect(person(m, 'Mum').gender).toBe(1);
-        const u = buildOpxModel([{ name: 'U', sex: 'U', top_level: true, proband: true }], NOW);
+        const u = buildOpxModel(
+            [{ name: 'U', sex: 'U', top_level: true, proband: true }],
+            NOW,
+        );
         expect(u.people[0].gender).toBe(2);
     });
 
@@ -32,8 +36,17 @@ describe('dataset-to-invitae: people', () => {
                 { name: 'A', sex: 'F', top_level: true, age: 40 },
                 { name: 'B', sex: 'M', top_level: true, status: 1, age: 70 },
                 { name: 'C', sex: 'M', top_level: true, yob: 1990 },
-                { name: 'D', sex: 'M', top_level: true, status: 1, yob: 1900, yod: 1960 },
-            ].map(p => p as Individual).concat([]),
+                {
+                    name: 'D',
+                    sex: 'M',
+                    top_level: true,
+                    status: 1,
+                    yob: 1900,
+                    yod: 1960,
+                },
+            ]
+                .map(p => p as Individual)
+                .concat([]),
             NOW,
             { allowDisconnected: true },
         );
@@ -47,10 +60,15 @@ describe('dataset-to-invitae: people', () => {
     it('assigns one colour per condition in order of appearance and reuses it', () => {
         const m = buildOpxModel(COMPLEX, NOW);
         const colours = m.conditions;
-        expect(colours.map(c => c.name)).toEqual(['Colon cancer', 'Breast cancer']);
+        expect(colours.map(c => c.name)).toEqual([
+            'Colon cancer',
+            'Breast cancer',
+        ]);
         expect(colours.map(c => c.color)).toEqual(['0', '9']);
         const x = person(m, 'X');
-        expect(x.conditions).toEqual([{ name: 'Breast cancer', atdiag: '33 yrs', color: '9' }]);
+        expect(x.conditions).toEqual([
+            { name: 'Breast cancer', atdiag: '33 yrs', color: '9' },
+        ]);
         expect(person(m, 'H').conditions[0].color).toBe('9');
     });
 
@@ -59,12 +77,50 @@ describe('dataset-to-invitae: people', () => {
             [
                 { name: 'P', sex: 'F', top_level: true },
                 { name: 'F', sex: 'M', top_level: true },
-                { name: 'In', sex: 'M', mother: 'P', father: 'F', noparents: true },
-                { name: 'Out', sex: 'F', mother: 'P', father: 'F', adoption_type: 'out' },
-                { name: 'Car', sex: 'F', mother: 'P', father: 'F', carrier: true },
-                { name: 'Fet', sex: 'U', mother: 'P', father: 'F', pregnant: true },
-                { name: 'Mis', sex: 'U', mother: 'P', father: 'F', terminated: true, pregnancy_outcome: 'miscarriage' },
-                { name: 'Still', sex: 'U', mother: 'P', father: 'F', terminated: true, pregnancy_outcome: 'stillbirth' },
+                {
+                    name: 'In',
+                    sex: 'M',
+                    mother: 'P',
+                    father: 'F',
+                    noparents: true,
+                },
+                {
+                    name: 'Out',
+                    sex: 'F',
+                    mother: 'P',
+                    father: 'F',
+                    adoption_type: 'out',
+                },
+                {
+                    name: 'Car',
+                    sex: 'F',
+                    mother: 'P',
+                    father: 'F',
+                    carrier: true,
+                },
+                {
+                    name: 'Fet',
+                    sex: 'U',
+                    mother: 'P',
+                    father: 'F',
+                    pregnant: true,
+                },
+                {
+                    name: 'Mis',
+                    sex: 'U',
+                    mother: 'P',
+                    father: 'F',
+                    terminated: true,
+                    pregnancy_outcome: 'miscarriage',
+                },
+                {
+                    name: 'Still',
+                    sex: 'U',
+                    mother: 'P',
+                    father: 'F',
+                    terminated: true,
+                    pregnancy_outcome: 'stillbirth',
+                },
             ],
             NOW,
         );
@@ -80,7 +136,9 @@ describe('dataset-to-invitae: people', () => {
         const m = buildOpxModel(
             [
                 {
-                    name: 'A', sex: 'F', top_level: true,
+                    name: 'A',
+                    sex: 'F',
+                    top_level: true,
                     brca1_gene_test: { type: 'T', result: 'P' },
                     brca2_gene_test: { type: 'T', result: 'N' },
                     palb2_gene_test: { type: '-', result: '-' },
@@ -103,14 +161,19 @@ describe('dataset-to-invitae: families', () => {
         const fam = m.fams.find(f => f.kids.includes(idOf(m, 'Kid')))!;
         expect(fam.mother).toBe(idOf(m, 'Mum'));
         expect(fam.father).toBe(idOf(m, 'Dad'));
-        expect(fam.kids.sort()).toEqual([idOf(m, 'Kid'), idOf(m, 'Bro')].sort());
+        expect(fam.kids.sort()).toEqual(
+            [idOf(m, 'Kid'), idOf(m, 'Bro')].sort(),
+        );
         expect(person(m, 'Kid').siblings.get(idOf(m, 'Bro'))).toBe(0);
         expect(person(m, 'Bro').siblings.get(idOf(m, 'Kid'))).toBe(0);
     });
 
     it('turns mztwin / dztwin markers into reciprocal sibling types 2 / 1', () => {
         const m = buildOpxModel(COMPLEX, NOW);
-        const L = idOf(m, 'L'), N = idOf(m, 'N'), M = idOf(m, 'M'), O = idOf(m, 'O');
+        const L = idOf(m, 'L'),
+            N = idOf(m, 'N'),
+            M = idOf(m, 'M'),
+            O = idOf(m, 'O');
         expect(person(m, 'L').siblings.get(N)).toBe(2);
         expect(person(m, 'N').siblings.get(L)).toBe(2);
         expect(person(m, 'M').siblings.get(O)).toBe(1);
@@ -139,7 +202,9 @@ describe('dataset-to-invitae: families', () => {
         const m = buildOpxModel(COMPLEX, NOW);
         const withE = m.fams.filter(f => f.father === idOf(m, 'E'));
         expect(withE).toHaveLength(2);
-        expect(withE.map(f => f.mother).sort()).toEqual([idOf(m, 'P1'), idOf(m, 'R')].sort());
+        expect(withE.map(f => f.mother).sort()).toEqual(
+            [idOf(m, 'P1'), idOf(m, 'R')].sort(),
+        );
     });
 
     it('marks the union as ended (ex=1) when a partner is divorced', () => {
@@ -147,7 +212,13 @@ describe('dataset-to-invitae: families', () => {
             [
                 { name: 'M', sex: 'F', top_level: true, divorced: true },
                 { name: 'F', sex: 'M', top_level: true },
-                { name: 'K', sex: 'M', mother: 'M', father: 'F', proband: true },
+                {
+                    name: 'K',
+                    sex: 'M',
+                    mother: 'M',
+                    father: 'F',
+                    proband: true,
+                },
             ],
             NOW,
         );
@@ -159,9 +230,20 @@ describe('dataset-to-invitae: compatibility fields', () => {
     it('keeps a manual consanguinity_degree as relation_degree', () => {
         const xml = datasetToInvitae(
             [
-                { name: 'M', sex: 'F', top_level: true, consanguinity_degree: '1st cousins' },
+                {
+                    name: 'M',
+                    sex: 'F',
+                    top_level: true,
+                    consanguinity_degree: '1st cousins',
+                },
                 { name: 'F', sex: 'M', top_level: true },
-                { name: 'K', sex: 'M', mother: 'M', father: 'F', proband: true },
+                {
+                    name: 'K',
+                    sex: 'M',
+                    mother: 'M',
+                    father: 'F',
+                    proband: true,
+                },
             ],
             NOW,
         );
@@ -170,7 +252,18 @@ describe('dataset-to-invitae: compatibility fields', () => {
     });
 
     it('warns about accepted-but-undrawn fields instead of failing', () => {
-        const m = buildOpxModel([{ name: 'A', sex: 'F', top_level: true, birth_order: 2, infertility: true }], NOW);
+        const m = buildOpxModel(
+            [
+                {
+                    name: 'A',
+                    sex: 'F',
+                    top_level: true,
+                    birth_order: 2,
+                    infertility: true,
+                },
+            ],
+            NOW,
+        );
         expect(m.warnings.join(' ')).toMatch(/birth_order[\s\S]*infertility/);
     });
 });
@@ -178,13 +271,25 @@ describe('dataset-to-invitae: compatibility fields', () => {
 describe('dataset-to-invitae: validation', () => {
     it('rejects unknown parent references and lists the valid names', () => {
         expect(() =>
-            buildOpxModel([{ name: 'A', sex: 'M', top_level: true }, { name: 'B', sex: 'F', mother: 'Nobody' }], NOW),
+            buildOpxModel(
+                [
+                    { name: 'A', sex: 'M', top_level: true },
+                    { name: 'B', sex: 'F', mother: 'Nobody' },
+                ],
+                NOW,
+            ),
         ).toThrow(/Nobody[\s\S]*A, B/);
     });
 
     it('rejects duplicate names', () => {
         expect(() =>
-            buildOpxModel([{ name: 'A', sex: 'M', top_level: true }, { name: 'A', sex: 'F', top_level: true }], NOW),
+            buildOpxModel(
+                [
+                    { name: 'A', sex: 'M', top_level: true },
+                    { name: 'A', sex: 'F', top_level: true },
+                ],
+                NOW,
+            ),
         ).toThrow(DatasetConversionError);
     });
 
@@ -200,16 +305,40 @@ describe('dataset-to-invitae: validation', () => {
         ).toThrow(/cycle/i);
     });
 
-    it('reports individuals that are not connected to the proband', () => {
+    it('joins unrelated individuals through anonymous placeholder parents and warns', () => {
         const ds: Individual[] = [
             ...SIMPLE,
             { name: 'Stranger', sex: 'M', top_level: true },
         ];
-        expect(() => buildOpxModel(ds, NOW)).toThrow(/not connected[\s\S]*Stranger/i);
+        const m = buildOpxModel(ds, NOW);
+        expect(m.warnings.join(' ')).toMatch(
+            /Stranger[\s\S]*not related[\s\S]*placeholder/i,
+        );
+        expect(m.people.filter(p => p.placeholder)).toHaveLength(2);
+        const fam = m.fams.find(f => f.placeholderUnion)!;
+        expect(fam.kids).toContain(idOf(m, 'Stranger'));
+        expect(fam.kids).toHaveLength(2);
+        expect(m.people.find(p => p.placeholder)!.name).toBe('');
+    });
+
+    it('joins several unrelated groups under one single placeholder union', () => {
+        const ds: Individual[] = [
+            { name: 'A', sex: 'M', top_level: true, proband: true },
+            { name: 'B', sex: 'F', top_level: true },
+            { name: 'C', sex: 'M', top_level: true },
+            { name: 'D', sex: 'F', mother: undefined, father: 'C' },
+        ];
+        const m = buildOpxModel(ds, NOW);
+        const placeholderFams = m.fams.filter(f => f.placeholderUnion);
+        expect(placeholderFams).toHaveLength(1);
+        expect(placeholderFams[0].kids.length).toBe(3);
     });
 
     it('accepts a lone individual', () => {
-        const m = buildOpxModel([{ name: 'Solo', sex: 'F', top_level: true, proband: true }], NOW);
+        const m = buildOpxModel(
+            [{ name: 'Solo', sex: 'F', top_level: true, proband: true }],
+            NOW,
+        );
         expect(m.people).toHaveLength(1);
     });
 });
@@ -218,21 +347,37 @@ describe('dataset-to-invitae: XML', () => {
     it('emits well-formed OPX with indi before fam and escaped text', () => {
         const xml = datasetToInvitae(
             [
-                { name: 'A', sex: 'M', top_level: true, display_name: 'Tom & <Jerry>', conditions: [{ name: 'Crohn "x"' }] },
-                { name: 'B', sex: 'F', mother: undefined, father: 'A', proband: true },
+                {
+                    name: 'A',
+                    sex: 'M',
+                    top_level: true,
+                    display_name: 'Tom & <Jerry>',
+                    conditions: [{ name: 'Crohn "x"' }],
+                },
+                {
+                    name: 'B',
+                    sex: 'F',
+                    mother: undefined,
+                    father: 'A',
+                    proband: true,
+                },
             ],
             NOW,
         );
         expect(xml.startsWith('<?xml')).toBe(true);
         expect(xml).toContain('<first_name value="Tom &amp; &lt;Jerry&gt;"/>');
         expect(xml).toContain('title="Crohn &quot;x&quot;"');
-        expect(xml.indexOf('<fam ')).toBeGreaterThan(xml.lastIndexOf('</indi>'));
+        expect(xml.indexOf('<fam ')).toBeGreaterThan(
+            xml.lastIndexOf('</indi>'),
+        );
         expect(xml).toContain('<tree ');
         expect(xml.trim().endsWith('</tree>')).toBe(true);
     });
 
     it('is deterministic for a fixed clock', () => {
-        expect(datasetToInvitae(COMPLEX, NOW)).toBe(datasetToInvitae(COMPLEX, NOW));
+        expect(datasetToInvitae(COMPLEX, NOW)).toBe(
+            datasetToInvitae(COMPLEX, NOW),
+        );
     });
 
     it('writes twin siblings and consanguinity into the XML', () => {

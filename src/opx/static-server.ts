@@ -30,7 +30,9 @@ export function startStaticServer(root: string): Promise<StaticServer> {
         const file = normalize(join(base, rel === '/' ? 'index.html' : rel));
         let ok = false;
         try {
-            ok = (file === base || file.startsWith(base + sep)) && statSync(file).isFile();
+            ok =
+                (file === base || file.startsWith(base + sep)) &&
+                statSync(file).isFile();
         } catch {
             ok = false;
         }
@@ -38,7 +40,9 @@ export function startStaticServer(root: string): Promise<StaticServer> {
             res.writeHead(404).end();
             return;
         }
-        res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+        res.writeHead(200, {
+            'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+        });
         createReadStream(file).pipe(res);
     });
     return new Promise((resolve, reject) => {

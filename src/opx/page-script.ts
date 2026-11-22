@@ -38,12 +38,22 @@ interface ExportSelector {
 }
 interface OpxEditor {
     getSaveLoadEngine(): {
-        createGraphFromImportData(xml: string, type: string, options: object, a: boolean, b: boolean): void;
+        createGraphFromImportData(
+            xml: string,
+            type: string,
+            options: object,
+            a: boolean,
+            b: boolean,
+        ): void;
     };
     getExportSelector(): ExportSelector;
     getGraph(): { _getAllPersonsOfGenders(genders: string[]): number[] };
     getView(): {
-        getNode(id: number): { getGraphics(): { getGenderShape(): { getBBox(): Box } } } | undefined;
+        getNode(
+            id: number,
+        ):
+            | { getGraphics(): { getGenderShape(): { getBBox(): Box } } }
+            | undefined;
     };
 }
 interface OpxWindow {
@@ -66,22 +76,31 @@ export const PAGE_INIT_SCRIPT = `
   try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.__clip = t; return Promise.resolve(); } }, configurable: true }); } catch (e) {}
 `;
 
-export async function renderInPage(req: PageRenderRequest): Promise<PageRenderResult> {
+export async function renderInPage(
+    req: PageRenderRequest,
+): Promise<PageRenderResult> {
     const w = window as unknown as OpxWindow;
     w.__alerts.length = 0;
     w.__clip = null;
-    const fail = (errors: string[]): PageRenderResult => ({ errors, svg: null, png: null, personBoxes: [] });
+    const fail = (errors: string[]): PageRenderResult => ({
+        errors,
+        svg: null,
+        png: null,
+        personBoxes: [],
+    });
 
     try {
-        w.editor
-            .getSaveLoadEngine()
-            .createGraphFromImportData(
-                req.xml,
-                'invitae',
-                { markEvaluated: false, externalIdMark: true, acceptUnknownPhenotypes: true },
-                true,
-                true,
-            );
+        w.editor.getSaveLoadEngine().createGraphFromImportData(
+            req.xml,
+            'invitae',
+            {
+                markEvaluated: false,
+                externalIdMark: true,
+                acceptUnknownPhenotypes: true,
+            },
+            true,
+            true,
+        );
     } catch (e) {
         return fail([String(e)]);
     }
@@ -89,21 +108,33 @@ export async function renderInPage(req: PageRenderRequest): Promise<PageRenderRe
 
     const view = w.editor.getView();
     const personBoxes: PersonBox[] = [];
-    for (const id of w.editor.getGraph()._getAllPersonsOfGenders(['m', 'f', 'u'])) {
+    for (const id of w.editor
+        .getGraph()
+        ._getAllPersonsOfGenders(['m', 'f', 'u'])) {
         const node = view.getNode(id);
         if (!node) continue;
         const b = node.getGraphics().getGenderShape().getBBox();
-        personBoxes.push({ id, x: b.x, y: b.y, width: b.x2 - b.x, height: b.y2 - b.y });
+        personBoxes.push({
+            id,
+            x: b.x,
+            y: b.y,
+            width: b.x2 - b.x,
+            height: b.y2 - b.y,
+        });
     }
 
     const sel = w.editor.getExportSelector();
     sel.show();
     const setRadio = (name: string, value: string): void => {
-        const e = document.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`);
+        const e = document.querySelector<HTMLInputElement>(
+            `input[name="${name}"][value="${value}"]`,
+        );
         if (e) e.checked = true;
     };
     const setCheckbox = (name: string, v: boolean): void => {
-        const e = document.querySelector<HTMLInputElement>(`input[type=checkbox][name="${name}"]`);
+        const e = document.querySelector<HTMLInputElement>(
+            `input[type=checkbox][name="${name}"]`,
+        );
         if (e) e.checked = v;
     };
     setCheckbox('svg-include-legend', req.legend);
@@ -113,15 +144,25 @@ export async function renderInPage(req: PageRenderRequest): Promise<PageRenderRe
     if (req.format === 'svg') {
         setRadio('export-type', 'svg');
         sel._onExportStarted(true);
-        return { errors: w.__alerts.slice(), svg: w.__clip, png: null, personBoxes };
+        return {
+            errors: w.__alerts.slice(),
+            svg: w.__clip,
+            png: null,
+            personBoxes,
+        };
     }
 
     setRadio('export-type', 'png');
-    const dpi = document.querySelector<HTMLSelectElement>('select[name="png-dpi"]');
+    const dpi = document.querySelector<HTMLSelectElement>(
+        'select[name="png-dpi"]',
+    );
     if (dpi) dpi.value = String(req.dpi);
     let blob = await new Promise<Blob>((resolve, reject) => {
         w.saveAs = resolve;
-        setTimeout(() => reject(new Error('OPX PNG export produced no file')), 60000);
+        setTimeout(
+            () => reject(new Error('OPX PNG export produced no file')),
+            60000,
+        );
         sel._onExportStarted(false);
     });
 
@@ -143,7 +184,8 @@ export async function renderInPage(req: PageRenderRequest): Promise<PageRenderRe
 
     const png = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+        reader.onload = () =>
+            resolve(String(reader.result).split(',')[1] ?? '');
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(blob);
     });

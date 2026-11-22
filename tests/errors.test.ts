@@ -3,7 +3,9 @@ import { mapOpxError, PedigreeError } from '../src/opx/errors.js';
 
 describe('mapOpxError', () => {
     it('maps the disconnected component assertion to linking guidance', () => {
-        const e = mapOpxError('Error importing pedigree: Assertion failed: disconnected component detected');
+        const e = mapOpxError(
+            'Error importing pedigree: Assertion failed: disconnected component detected',
+        );
         expect(e).toBeInstanceOf(PedigreeError);
         expect(e.code).toBe('disconnected');
         expect(e.message).toMatch(/not connected to the proband/);
@@ -20,7 +22,9 @@ describe('mapOpxError', () => {
     });
 
     it('explains an empty pedigree', () => {
-        const e = mapOpxError('Error importing pedigree: Unable to import pedigree: no individuals found in XML');
+        const e = mapOpxError(
+            'Error importing pedigree: Unable to import pedigree: no individuals found in XML',
+        );
         expect(e.code).toBe('invalid_xml');
         expect(e.message).toMatch(/<indi>/);
     });
