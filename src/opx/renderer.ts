@@ -89,6 +89,8 @@ export function configFromEnv(
 }
 
 interface Slot {
+    /** Browser generation this slot belongs to: a slot from a dead browser is never reused. */
+    generation: number;
     page?: Page;
     context?: BrowserContext;
     busy: boolean;
@@ -136,6 +138,66 @@ function countGenerations(boxes: PersonBox[]): number {
     );
 }
 
+interface Waiter {
+    slot?: Slot;
+    /** null = the browser went away while queued: acquire again. */
+    resolve(slot: Slot | null): void;
+}
+
+type Phase = 'start' | 'queue' | 'render';
+
+/** One request's budget: covers start-up/install, queue wait and render, and the client's cancellation. */
+class Deadline {
+    phase: Phase = 'start';
+    private callbacks: Array<() => void> = [];
+    private timer?: NodeJS.Timeout;
+    private fired?: PedigreeError;
+    private readonly failure: Promise<never>;
+
+    constructor(
+        ms: number,
+        signal: AbortSignal | undefined,
+        private readonly onTimeout: (phase: Phase) => PedigreeError,
+    ) {
+        let fire!: (e: PedigreeError) => void;
+        this.failure = new Promise<never>((_, reject) => (fire = reject));
+        this.failure.catch(() => undefined);
+        const trigger = (e: PedigreeError): void => {
+            if (this.fired) return;
+            this.fired = e;
+            for (const cb of this.callbacks.splice(0)) cb();
+            fire(e);
+        };
+        this.timer = setTimeout(() => trigger(this.onTimeout(this.phase)), ms);
+        const abort = (): void =>
+            trigger(
+                new PedigreeError(
+                    'cancelled',
+                    'Request cancelled by the client.',
+                ),
+            );
+        if (signal?.aborted) abort();
+        else signal?.addEventListener('abort', abort, { once: true });
+        this.dispose = () => {
+            clearTimeout(this.timer);
+            signal?.removeEventListener('abort', abort);
+        };
+    }
+
+    dispose: () => void;
+    get hasFired(): boolean {
+        return this.fired !== undefined;
+    }
+    onFire(cb: () => void): void {
+        if (this.fired) cb();
+        else this.callbacks.push(cb);
+    }
+    race<T>(work: Promise<T>): Promise<T> {
+        work.catch(() => undefined);
+        return Promise.race([work, this.failure]);
+    }
+}
+
 /**
  * Drives OPX (unmodified, vendored) in headless Chromium.
  *
@@ -149,7 +211,9 @@ export class OpxRenderer {
     private launching?: Promise<void>;
     private closing?: Promise<void>;
     private slots: Slot[] = [];
-    private waiters: Array<(slot: Slot) => void> = [];
+    private waiters: Waiter[] = [];
+    private generation = 0;
+    private closed = false;
     private pending = 0;
     private idleTimer?: NodeJS.Timeout;
     private launches = 0;
@@ -181,38 +245,90 @@ export class OpxRenderer {
         };
     }
 
-    async render(req: RenderRequest): Promise<RenderOutput> {
+    async render(
+        req: RenderRequest,
+        opts: { signal?: AbortSignal } = {},
+    ): Promise<RenderOutput> {
         this.pending++;
         this.cancelIdle();
+        const deadline = new Deadline(
+            this.config.renderTimeoutMs,
+            opts.signal,
+            phase => this.timeoutError(phase),
+        );
         try {
-            const slot = await this.acquire();
-            let broken = false;
-            try {
-                await slot.ready;
-                if (!slot.page) await this.openPage(slot);
-                const raw = await this.withTimeout(
-                    this.runOnPage(slot.page!, req),
-                );
-                return this.toOutput(raw, req);
-            } catch (e) {
-                broken =
-                    e instanceof PedigreeError ? e.code === 'timeout' : true;
-                throw e instanceof PedigreeError
-                    ? e
-                    : new PedigreeError(
-                          'render_failed',
-                          `Rendering failed: ${(e as Error).message}`,
-                      );
-            } finally {
-                this.release(slot, broken);
+            for (let attempt = 1; ; attempt++) {
+                const generation = this.generation;
+                try {
+                    return await this.attempt(req, deadline);
+                } catch (e) {
+                    // The browser died under us (crash/kill): one transparent retry on a fresh browser.
+                    const crashed =
+                        generation !== this.generation &&
+                        !deadline.hasFired &&
+                        !(
+                            e instanceof PedigreeError &&
+                            e.code !== 'render_failed'
+                        );
+                    if (crashed && attempt < 2) continue;
+                    throw e;
+                }
             }
         } finally {
+            deadline.dispose();
             this.pending--;
             if (this.pending === 0) this.scheduleIdle();
         }
     }
 
+    private timeoutError(phase: Phase): PedigreeError {
+        const s = Math.round(this.config.renderTimeoutMs / 1000);
+        if (phase === 'start')
+            return new PedigreeError(
+                'installing',
+                `The renderer is still starting up (on first use the Chromium browser is installed, which takes a minute or two). Retry in about a minute; this is not a problem with your pedigree.`,
+            );
+        if (phase === 'queue')
+            return new PedigreeError(
+                'busy',
+                `The renderer is busy: this request waited ${s}s in the queue behind other pedigrees. Retry shortly; this is not a problem with your pedigree.`,
+            );
+        return new PedigreeError(
+            'timeout',
+            `Rendering exceeded ${s}s. The pedigree is probably too large: split it, or drop unneeded relatives and retry.`,
+        );
+    }
+
+    private async attempt(
+        req: RenderRequest,
+        deadline: Deadline,
+    ): Promise<RenderOutput> {
+        const slot = await this.acquire(deadline);
+        let broken = false;
+        try {
+            deadline.phase = 'render';
+            await deadline.race(slot.ready);
+            if (!slot.page) await deadline.race(this.openPage(slot));
+            const raw = await deadline.race(this.runOnPage(slot.page!, req));
+            return this.toOutput(raw, req);
+        } catch (e) {
+            broken =
+                !(e instanceof PedigreeError) ||
+                e.code === 'timeout' ||
+                e.code === 'cancelled';
+            throw e instanceof PedigreeError
+                ? e
+                : new PedigreeError(
+                      'render_failed',
+                      `Rendering failed: ${(e as Error).message}`,
+                  );
+        } finally {
+            this.release(slot, broken);
+        }
+    }
+
     async close(): Promise<void> {
+        this.closed = true;
         this.cancelIdle();
         await this.teardown();
     }
@@ -261,51 +377,63 @@ export class OpxRenderer {
         return { format: 'png', png, ...pngSize(png), ...base };
     }
 
-    private async withTimeout<T>(work: Promise<T>): Promise<T> {
-        let timer: NodeJS.Timeout | undefined;
-        const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(
-                () =>
-                    reject(
-                        new PedigreeError(
-                            'timeout',
-                            `Rendering exceeded ${Math.round(this.config.renderTimeoutMs / 1000)}s. The pedigree is probably too large: split it, or drop unneeded relatives and retry.`,
-                        ),
-                    ),
-                this.config.renderTimeoutMs,
-            );
-        });
-        work.catch(() => undefined);
-        try {
-            return await Promise.race([work, timeout]);
-        } finally {
-            clearTimeout(timer);
+    private async acquire(deadline: Deadline): Promise<Slot> {
+        for (;;) {
+            deadline.phase = 'start';
+            await deadline.race(this.ensureBrowser());
+            deadline.phase = 'queue';
+            const free = this.slots.find(s => !s.busy);
+            if (free) {
+                free.busy = true;
+                return free;
+            }
+            if (this.slots.length < this.config.maxPages) {
+                const slot: Slot = {
+                    generation: this.generation,
+                    busy: true,
+                    ready: Promise.resolve(),
+                };
+                this.slots.push(slot);
+                return slot;
+            }
+            let notify!: (slot: Slot | null) => void;
+            const handoff = new Promise<Slot | null>(r => (notify = r));
+            const waiter: Waiter = {
+                resolve: slot => {
+                    waiter.slot = slot ?? undefined;
+                    notify(slot);
+                },
+            };
+            this.waiters.push(waiter);
+            // Removed synchronously when the request times out or is cancelled, so a slot is never handed to a dead request.
+            deadline.onFire(() => {
+                const at = this.waiters.indexOf(waiter);
+                if (at >= 0) this.waiters.splice(at, 1);
+            });
+            try {
+                const slot = await deadline.race(handoff);
+                if (slot) return slot;
+            } catch (e) {
+                if (waiter.slot) this.release(waiter.slot, false);
+                throw e;
+            }
         }
-    }
-
-    private async acquire(): Promise<Slot> {
-        await this.ensureBrowser();
-        const free = this.slots.find(s => !s.busy);
-        if (free) {
-            free.busy = true;
-            return free;
-        }
-        if (this.slots.length < this.config.maxPages) {
-            const slot: Slot = { busy: true, ready: Promise.resolve() };
-            this.slots.push(slot);
-            return slot;
-        }
-        return new Promise<Slot>(resolve => this.waiters.push(resolve));
     }
 
     private release(slot: Slot, broken: boolean): void {
+        if (slot.generation !== this.generation) return;
         slot.ready = broken ? this.discardPage(slot) : this.reloadPage(slot);
         const next = this.waiters.shift();
-        if (next) next(slot);
+        if (next) next.resolve(slot);
         else slot.busy = false;
     }
 
     private async ensureBrowser(): Promise<void> {
+        if (this.closed)
+            throw new PedigreeError(
+                'shutting_down',
+                'The server is shutting down; retry on the next instance.',
+            );
         if (this.closing) await this.closing;
         if (this.browser) return;
         this.launching ??= this.launch().finally(() => {
@@ -317,7 +445,7 @@ export class OpxRenderer {
     private async launch(): Promise<void> {
         if (!this.config.chromiumPath) {
             try {
-                await this.withTimeout(this.installer.ensure());
+                await this.installer.ensure();
             } catch (e) {
                 if (e instanceof PedigreeError) throw e;
                 throw new PedigreeError(
@@ -414,6 +542,8 @@ export class OpxRenderer {
             this.browser = undefined;
             this.server = undefined;
             this.slots = [];
+            this.generation++;
+            for (const w of this.waiters.splice(0)) w.resolve(null);
             await browser?.close().catch(() => undefined);
             await server?.close();
         })().finally(() => {

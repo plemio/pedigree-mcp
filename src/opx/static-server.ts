@@ -26,7 +26,13 @@ export interface StaticServer {
 export function startStaticServer(root: string): Promise<StaticServer> {
     const base = normalize(root);
     const server: Server = createServer((req, res) => {
-        const rel = decodeURIComponent((req.url ?? '/').split('?')[0]);
+        let rel: string;
+        try {
+            rel = decodeURIComponent((req.url ?? '/').split('?')[0]);
+        } catch {
+            res.writeHead(400).end();
+            return;
+        }
         const file = normalize(join(base, rel === '/' ? 'index.html' : rel));
         let ok = false;
         try {

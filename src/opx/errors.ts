@@ -4,6 +4,10 @@ export type PedigreeErrorCode =
     | 'disconnected'
     | 'import_failed'
     | 'timeout'
+    | 'installing'
+    | 'busy'
+    | 'cancelled'
+    | 'shutting_down'
     | 'render_failed';
 
 /** An error whose message is written for the LLM: it says what is wrong and how to fix it. */
