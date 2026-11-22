@@ -41,13 +41,15 @@ From source: `npm install && npm run build`, then run `node dist/index.js`.
 
 Since 2.0 the layout and drawing are done by [open-pedigree-xml](https://github.com/faliwar/open-pedigree-xml) (OPX, vendored unmodified in `vendor/opx/`, LGPL-2.1, see `NOTICE`) running in headless Chromium, driven by `playwright-core` (pinned to 1.62.0, Chromium revision 1234).
 
-- Install the browser once: `npx playwright-core@1.62.0 install chromium-headless-shell` (no `--with-deps` needed if the usual Chromium system libraries are present).
+- The server installs the browser itself in the background at startup if it is missing (`chromium-headless-shell`, no sudo, no `--with-deps`; output on stderr, cross-process lock, retried on failure). A render that arrives meanwhile waits for it. Opt out with `PEDIGREE_SKIP_BROWSER_INSTALL=1`; `npm install` never downloads browsers.
 - Or point to any Chromium: `PEDIGREE_CHROMIUM_PATH=/path/to/chrome`.
 - Chromium starts lazily on the first render and exits after 3 idle minutes, so an idle server holds no browser.
 
 | Env var | Default | Meaning |
 |---|---|---|
 | `PEDIGREE_CHROMIUM_PATH` | (Playwright's own build) | Chromium executable to use |
+| `PEDIGREE_SKIP_BROWSER_INSTALL` | unset | `1` disables the automatic Chromium install |
+| `PEDIGREE_BROWSER_INSTALL_TIMEOUT_MS` | 300000 | Install timeout |
 | `PEDIGREE_IDLE_MS` | 180000 | Idle time before Chromium is closed |
 | `PEDIGREE_MAX_PAGES` | 2 | Max concurrent renders (1 page normally, a 2nd only when renders overlap; extra requests queue) |
 | `PEDIGREE_RENDER_TIMEOUT_MS` | 60000 | Per-render timeout |
