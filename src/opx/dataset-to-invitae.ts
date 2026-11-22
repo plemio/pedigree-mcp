@@ -26,8 +26,8 @@ export interface OpxTest {
 export interface OpxPerson {
     id: number;
     key: string;
-    placeholder?: boolean;
     name: string;
+    comments: string;
     gender: 0 | 1 | 2;
     sexAtBirth?: 'AMAB' | 'AFAB' | 'UAAB';
     pat: boolean;
@@ -52,7 +52,6 @@ export interface OpxFam {
     kids: number[];
     consanguinity: boolean;
     relationDegree?: string;
-    placeholderUnion?: boolean;
     ex: boolean;
 }
 
@@ -108,6 +107,17 @@ function yearsLabel(n: number): string {
 
 function classify(result: string): string {
     return result === 'P' ? 'P' : result === 'N' ? 'NEG' : '';
+}
+
+function conditionLines(ind: Individual): string {
+    const seen = new Set<string>();
+    const lines: string[] = [];
+    for (const c of ind.conditions ?? []) {
+        if (seen.has(c.name)) continue;
+        seen.add(c.name);
+        lines.push(typeof c.age === 'number' ? `${c.name}: ${c.age}` : c.name);
+    }
+    return lines.join('\n');
 }
 
 function buildPerson(
@@ -178,7 +188,8 @@ function buildPerson(
     return {
         id,
         key: ind.name,
-        name: ind.display_name ?? '',
+        name: ind.display_name ?? ind.name,
+        comments: conditionLines(ind),
         gender,
         ...(identity && identity !== ind.sex && { sexAtBirth: SAAB[saab] }),
         pat: false,
@@ -218,6 +229,16 @@ function checkReferences(dataset: Individual[]): Map<string, Individual> {
     }
     const valid = [...byName.keys()].join(', ');
     for (const ind of dataset) {
+        for (const ref of ind.partners ?? []) {
+            if (ref === ind.name)
+                throw new DatasetConversionError(
+                    `"${ind.name}" cannot be their own partner.`,
+                );
+            if (!byName.has(ref))
+                throw new DatasetConversionError(
+                    `"${ind.name}" lists the unknown partner "${ref}". Add an individual named "${ref}" or fix the reference. Valid names: ${valid}.`,
+                );
+        }
         for (const ref of [ind.mother, ind.father]) {
             if (ref === undefined) continue;
             if (ref === ind.name)
@@ -280,63 +301,19 @@ function components(model: OpxModel): Map<number, number[]> {
     return groups;
 }
 
-const blankPerson = (id: number, gender: 0 | 1): OpxPerson => ({
-    id,
-    key: `__placeholder${id}`,
-    placeholder: true,
-    name: '',
-    gender,
-    pat: false,
-    status: '0',
-    fetus: false,
-    age: '',
-    ageAtDeath: '',
-    carrier: false,
-    adoption: 0,
-    adoptionFrom: 0,
-    ashkenazi: false,
-    conditions: [],
-    tests: [],
-    siblings: new Map(),
-});
-
-/**
- * OPX only accepts ONE connected graph. Unrelated groups are hung under a single anonymous
- * placeholder couple (alongside the first founder of the proband's family) and reported as a warning.
- */
-function joinDisconnected(model: OpxModel): void {
+function assertConnected(model: OpxModel): void {
     const groups = components(model);
     const mainRoot = [...groups.entries()].find(([, ids]) =>
         ids.includes(0),
     )![0];
-    const others = [...groups.entries()].filter(([root]) => root !== mainRoot);
-    if (!others.length) return;
-    const isChild = new Set(model.fams.flatMap(f => f.kids));
-    const founderOf = (ids: number[]): number =>
-        ids.find(id => !isChild.has(id)) ?? ids[0];
-    const roots = [
-        founderOf(groups.get(mainRoot)!),
-        ...others.map(([, ids]) => founderOf(ids)),
-    ];
-    const nextId = model.people.length;
-    model.people.push(blankPerson(nextId, 0), blankPerson(nextId + 1, 1));
-    for (const a of roots)
-        for (const b of roots)
-            if (a !== b) model.people.find(p => p.id === a)!.siblings.set(b, 0);
-    model.fams.push({
-        id: `f${model.fams.length}`,
-        father: nextId,
-        mother: nextId + 1,
-        kids: roots,
-        consanguinity: false,
-        ex: false,
-        placeholderUnion: true,
-    });
-    const names = others.flatMap(([, ids]) =>
-        ids.map(id => model.people.find(p => p.id === id)!.key),
-    );
-    model.warnings.push(
-        `${names.join(', ')} ${names.length > 1 ? 'are' : 'is'} not related to the proband's family in the data (no mother/father link). OPX draws a single connected family, so they are attached through anonymous placeholder parents and appear as siblings of ${model.people.find(p => p.id === roots[0])!.key}. Add the real mother/father links to draw the true relationships.`,
+    const lost = [...groups.entries()]
+        .filter(([root]) => root !== mainRoot)
+        .flatMap(([, ids]) =>
+            ids.map(id => model.people.find(p => p.id === id)!.key),
+        );
+    if (!lost.length) return;
+    throw new DatasetConversionError(
+        `Individuals not connected to the proband's family: ${lost.join(', ')}. A pedigree is one connected family and nothing is inferred about kinship, so link each of them explicitly: through mother/father (as a child or parent of someone already in the family), or through partners (e.g. "partners":["name"]) for a spouse without children. If they belong to a separate family, generate a separate pedigree for it.`,
     );
 }
 
@@ -395,6 +372,24 @@ export function buildOpxModel(
         unions.get(key)!.kids.push(ind);
     }
 
+    const unionKeys = new Set(
+        [...unions.values()]
+            .filter(u => u.mother && u.father)
+            .map(u => [u.mother, u.father].sort().join('|')),
+    );
+    const childless: Array<{ mother: string; father: string }> = [];
+    for (const ind of ordered)
+        for (const partner of ind.partners ?? []) {
+            const key = [ind.name, partner].sort().join('|');
+            if (unionKeys.has(key)) continue;
+            unionKeys.add(key);
+            const [a, b] = [ind, byName.get(partner)!];
+            const male =
+                a.sex === 'M' || (a.sex === 'U' && b.sex !== 'M') ? a : b;
+            const female = male === a ? b : a;
+            childless.push({ father: male.name, mother: female.name });
+        }
+
     const unsupported = new Map<string, string[]>();
     for (const ind of dataset)
         for (const field of NOT_RENDERED)
@@ -446,6 +441,20 @@ export function buildOpxModel(
             }
     }
 
+    for (const u of childless) {
+        const consanguinity = [
+            ...ancestorsOf(u.mother, byName).add(u.mother),
+        ].some(x => ancestorsOf(u.father, byName).add(u.father).has(x));
+        fams.push({
+            id: `f${fams.length}`,
+            mother: idByName.get(u.mother)!,
+            father: idByName.get(u.father)!,
+            kids: [],
+            consanguinity,
+            ex: divorced.has(u.mother) || divorced.has(u.father),
+        });
+    }
+
     for (const field of ['mztwin', 'dztwin'] as const) {
         const groups = new Map<string, Individual[]>();
         for (const ind of dataset) {
@@ -474,7 +483,7 @@ export function buildOpxModel(
         conditions: [...palette].map(([name, color]) => ({ name, color })),
         warnings,
     };
-    if (!options.allowDisconnected) joinDisconnected(model);
+    if (!options.allowDisconnected) assertConnected(model);
     return model;
 }
 
@@ -512,7 +521,7 @@ function personXml(p: OpxPerson): string {
 
     return (
         `<indi id="${p.id}" pat="${p.pat ? 1 : 0}" MRN=""><marked_by value="0"/><first_name value="${esc(p.name)}"/><last_name value=""/>` +
-        `<gender value="${p.gender}"/><status value="${p.status}"/><comments value=""/><cause value=""/><age value="${p.age}"/>` +
+        `<gender value="${p.gender}"/><status value="${p.status}"/><comments value="${esc(p.comments).replace(/\n/g, '&#10;')}"/><cause value=""/><age value="${p.age}"/>` +
         `<weight display="imperial" value=""/><height display="imperial" value=""/><carrier value="${p.carrier ? 1 : 0}"/>` +
         `<adoption value="${p.adoption}"/><adoption_from value="${p.adoptionFrom}"/><smoker value="3"/><obese value="0"/>` +
         `<age_at_death value="${p.ageAtDeath}"/><medications value=""/><allergies value=""/><fertilization value="0"/>` +

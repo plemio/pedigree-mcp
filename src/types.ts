@@ -67,6 +67,9 @@ export interface Individual {
     //   conditions: [{ name: "Cystic fibrosis" }]  // no age = affected status only
     conditions?: Condition[];
 
+    // Names of partners, symmetric; declares a union explicitly (needed for a partner without children)
+    partners?: string[];
+
     // Genetic tests - use pattern: {gene}_gene_test
     // Examples: brca1_gene_test, htt_gene_test, apoe_gene_test
     [key: string]:
@@ -75,6 +78,7 @@ export interface Individual {
         | boolean
         | GeneTest
         | Condition[]
+        | string[]
         | undefined;
 }
 

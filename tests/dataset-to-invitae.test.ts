@@ -268,6 +268,148 @@ describe('dataset-to-invitae: compatibility fields', () => {
     });
 });
 
+describe('dataset-to-invitae: partners', () => {
+    const base: Individual[] = [
+        { name: 'F', sex: 'M', top_level: true },
+        { name: 'M', sex: 'F', top_level: true },
+        {
+            name: 'B',
+            sex: 'M',
+            mother: 'M',
+            father: 'F',
+            proband: true,
+            partners: ['W'],
+        },
+        { name: 'W', sex: 'F', top_level: true },
+    ];
+
+    it('declares a childless union as a fam without children and connects the spouse', () => {
+        const m = buildOpxModel(base, NOW);
+        const fam = m.fams.find(f => f.kids.length === 0)!;
+        expect(fam.father).toBe(idOf(m, 'B'));
+        expect(fam.mother).toBe(idOf(m, 'W'));
+        expect(m.people).toHaveLength(4);
+    });
+
+    it('is symmetric: declaring it on either partner gives the same single union', () => {
+        const flipped = base.map(i =>
+            i.name === 'B'
+                ? { ...i, partners: undefined }
+                : i.name === 'W'
+                  ? { ...i, partners: ['B'] }
+                  : i,
+        ) as Individual[];
+        const a = buildOpxModel(base, NOW).fams.filter(
+            f => f.kids.length === 0,
+        );
+        const b = buildOpxModel(flipped, NOW).fams.filter(
+            f => f.kids.length === 0,
+        );
+        expect(a).toHaveLength(1);
+        expect(b).toHaveLength(1);
+        const both = buildOpxModel(
+            base.map(i =>
+                i.name === 'W' ? { ...i, partners: ['B'] } : i,
+            ) as Individual[],
+            NOW,
+        );
+        expect(both.fams.filter(f => f.kids.length === 0)).toHaveLength(1);
+    });
+
+    it('does not duplicate a union that already has children', () => {
+        const ds: Individual[] = [
+            ...base,
+            { name: 'K', sex: 'F', mother: 'W', father: 'B' },
+        ];
+        const m = buildOpxModel(ds, NOW);
+        expect(
+            m.fams.filter(
+                f => f.father === idOf(m, 'B') && f.mother === idOf(m, 'W'),
+            ),
+        ).toHaveLength(1);
+        expect(m.fams.some(f => f.kids.length === 0)).toBe(false);
+    });
+
+    it('rejects unknown and self partners with valid names listed', () => {
+        expect(() =>
+            buildOpxModel(
+                [
+                    {
+                        name: 'A',
+                        sex: 'M',
+                        top_level: true,
+                        partners: ['Nobody'],
+                    },
+                ],
+                NOW,
+            ),
+        ).toThrow(/Nobody[\s\S]*Valid names: A/);
+        expect(() =>
+            buildOpxModel(
+                [{ name: 'A', sex: 'M', top_level: true, partners: ['A'] }],
+                NOW,
+            ),
+        ).toThrow(/own partner/);
+    });
+
+    it('writes the childless fam into the XML', () => {
+        const xml = datasetToInvitae(base, NOW);
+        expect(xml).toMatch(
+            /<fam id="f\d+" ex="0" consanguinity="0" link="0"><male id="0"\/><female id="3"\/><children><\/children><\/fam>/,
+        );
+    });
+});
+
+describe('dataset-to-invitae: labels', () => {
+    it('labels every individual with display_name, falling back to name', () => {
+        const m = buildOpxModel(
+            [
+                {
+                    name: 'C',
+                    sex: 'M',
+                    top_level: true,
+                    proband: true,
+                    partners: ['D'],
+                },
+                { name: 'D', sex: 'F', top_level: true, display_name: 'Dora' },
+            ],
+            NOW,
+        );
+        expect(person(m, 'C').name).toBe('C');
+        expect(person(m, 'D').name).toBe('Dora');
+    });
+
+    it('writes condition diagnosis ages as on-canvas comment lines', () => {
+        const m = buildOpxModel(
+            [
+                {
+                    name: 'H',
+                    sex: 'F',
+                    top_level: true,
+                    conditions: [
+                        { name: 'Breast cancer', age: 41 },
+                        { name: 'Colon cancer' },
+                    ],
+                },
+            ],
+            NOW,
+        );
+        expect(person(m, 'H').comments).toBe('Breast cancer: 41\nColon cancer');
+        const xml = datasetToInvitae(
+            [
+                {
+                    name: 'H',
+                    sex: 'F',
+                    top_level: true,
+                    conditions: [{ name: 'Breast cancer', age: 41 }],
+                },
+            ],
+            NOW,
+        );
+        expect(xml).toContain('<comments value="Breast cancer: 41"/>');
+    });
+});
+
 describe('dataset-to-invitae: validation', () => {
     it('rejects unknown parent references and lists the valid names', () => {
         expect(() =>
@@ -305,33 +447,20 @@ describe('dataset-to-invitae: validation', () => {
         ).toThrow(/cycle/i);
     });
 
-    it('joins unrelated individuals through anonymous placeholder parents and warns', () => {
+    it('rejects individuals that are not connected, naming them and telling how to link them', () => {
         const ds: Individual[] = [
             ...SIMPLE,
             { name: 'Stranger', sex: 'M', top_level: true },
         ];
-        const m = buildOpxModel(ds, NOW);
-        expect(m.warnings.join(' ')).toMatch(
-            /Stranger[\s\S]*not related[\s\S]*placeholder/i,
+        expect(() => buildOpxModel(ds, NOW)).toThrow(DatasetConversionError);
+        expect(() => buildOpxModel(ds, NOW)).toThrow(
+            /not connected[\s\S]*Stranger[\s\S]*mother\/father[\s\S]*partners/i,
         );
-        expect(m.people.filter(p => p.placeholder)).toHaveLength(2);
-        const fam = m.fams.find(f => f.placeholderUnion)!;
-        expect(fam.kids).toContain(idOf(m, 'Stranger'));
-        expect(fam.kids).toHaveLength(2);
-        expect(m.people.find(p => p.placeholder)!.name).toBe('');
     });
 
-    it('joins several unrelated groups under one single placeholder union', () => {
-        const ds: Individual[] = [
-            { name: 'A', sex: 'M', top_level: true, proband: true },
-            { name: 'B', sex: 'F', top_level: true },
-            { name: 'C', sex: 'M', top_level: true },
-            { name: 'D', sex: 'F', mother: undefined, father: 'C' },
-        ];
-        const m = buildOpxModel(ds, NOW);
-        const placeholderFams = m.fams.filter(f => f.placeholderUnion);
-        expect(placeholderFams).toHaveLength(1);
-        expect(placeholderFams[0].kids.length).toBe(3);
+    it('never fabricates kinship: no placeholder person is ever added', () => {
+        const m = buildOpxModel(COMPLEX, NOW);
+        expect(m.people).toHaveLength(COMPLEX.length);
     });
 
     it('accepts a lone individual', () => {

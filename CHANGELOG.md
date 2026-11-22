@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Output looks different (OPX glyphs and layout). Same MCP content shape: text summary + PNG image block, or text summary + `<svg` text block.
 
 ### Added
+- `partners: string[]` to declare a union explicitly (a childless couple is drawn as an OPX family without children).
+- Every individual is labelled (`display_name` or `name`) and condition diagnosis ages are drawn as text.
 - `xml` input (OPX/Invitae XML) as an alternative to the JSON `dataset` (exactly one required).
 - JSON input also returns the generated OPX XML as an extra text block.
 - `dpi`, `max_dimension` and `legend` parameters.

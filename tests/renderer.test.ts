@@ -12,7 +12,11 @@ import { COMPLEX, SIMPLE } from './fixtures.js';
 
 const fixture = (name: string): string =>
     readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
-const count = (xml: string): number => (xml.match(/<indi\b/g) ?? []).length;
+// OPX turns unnamed status 6/7 <indi> into childless markers, not drawn persons.
+const count = (xml: string): number =>
+    (xml.match(/<indi\b[\s\S]*?<\/indi>/g) ?? []).filter(
+        b => !/<status value="[67]"/.test(b),
+    ).length;
 const NOW = new Date('2026-06-01T00:00:00Z');
 
 const renderer = new OpxRenderer(configFromEnv());
@@ -100,6 +104,43 @@ describe('OpxRenderer corpus', () => {
         expect(out.svg).toMatch(/viewBox="/);
     });
 
+    it('draws a visible label for every individual and condition diagnosis ages', async () => {
+        const out = await renderer.render(
+            svgReq(datasetToInvitae(COMPLEX, NOW)),
+        );
+        const texts = [
+            ...out.svg!.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g),
+        ].map(m => m[1]);
+        for (const ind of COMPLEX) {
+            const label = ind.display_name ?? ind.name;
+            expect(texts, `label of ${ind.name}`).toContain(label);
+        }
+        for (const ind of COMPLEX)
+            for (const c of ind.conditions ?? [])
+                expect(texts).toContain(c.age ? `${c.name}: ${c.age}` : c.name);
+    });
+
+    it('draws a childless partner via the partners field without inventing anyone', async () => {
+        const ds = [
+            { name: 'F', sex: 'M', top_level: true },
+            { name: 'M', sex: 'F', top_level: true },
+            {
+                name: 'B',
+                sex: 'M',
+                mother: 'M',
+                father: 'F',
+                proband: true,
+                partners: ['W'],
+            },
+            { name: 'W', sex: 'F', display_name: 'Wife', top_level: true },
+        ] as const;
+        const out = await renderer.render(
+            svgReq(datasetToInvitae([...ds] as never, NOW)),
+        );
+        expect(out.individualCount).toBe(4);
+        assertNoOverlap(out.personBoxes);
+    });
+
     it('draws the legend only when asked', async () => {
         const xml = datasetToInvitae(SIMPLE, NOW);
         const withLegend = await renderer.render(svgReq(xml));
@@ -107,8 +148,8 @@ describe('OpxRenderer corpus', () => {
             ...svgReq(xml),
             legend: false,
         });
-        expect(withLegend.svg).toContain('Breast cancer');
-        expect(without.svg).not.toContain('Breast cancer');
+        expect(withLegend.svg).toContain('Disorders');
+        expect(without.svg).not.toContain('Disorders');
     });
 
     it('does not leak state between renders: the same input renders byte-identically after other renders', async () => {

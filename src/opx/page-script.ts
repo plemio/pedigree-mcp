@@ -47,7 +47,12 @@ interface OpxEditor {
         ): void;
     };
     getExportSelector(): ExportSelector;
-    getGraph(): { _getAllPersonsOfGenders(genders: string[]): number[] };
+    getGraph(): {
+        _getAllPersonsOfGenders(genders: string[]): number[];
+        isPlaceholder(id: number): boolean;
+        isVirtualDummyChild(id: number): boolean;
+        isVirtualParent(id: number): boolean;
+    };
     getView(): {
         getNode(
             id: number,
@@ -108,9 +113,14 @@ export async function renderInPage(
 
     const view = w.editor.getView();
     const personBoxes: PersonBox[] = [];
-    for (const id of w.editor
-        .getGraph()
-        ._getAllPersonsOfGenders(['m', 'f', 'u'])) {
+    const graph = w.editor.getGraph();
+    for (const id of graph._getAllPersonsOfGenders(['m', 'f', 'u'])) {
+        if (
+            graph.isPlaceholder(id) ||
+            graph.isVirtualDummyChild(id) ||
+            graph.isVirtualParent(id)
+        )
+            continue;
         const node = view.getNode(id);
         if (!node) continue;
         const b = node.getGraphics().getGenderShape().getBBox();

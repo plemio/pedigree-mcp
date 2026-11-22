@@ -15,8 +15,9 @@ Each individual: \`name\` (unique, referenced by others), \`sex\` ("M" | "F" | "
 
 - Links: \`mother\` / \`father\` = the name of the parent. Siblings share the same mother AND father. Several unions (serial marriages, half-siblings) are fine: just reference the right pair. A child with only one known parent is fine too (leave the other out).
 - Founders (no known parents): \`top_level: true\` (informational) and no mother/father.
-- OPX draws ONE connected family. Individuals with no parent/child link to the proband's family (e.g. a spouse with no children, unrelated people) are attached through anonymous placeholder parents and a warning names them: prefer adding the real mother/father links (a couple is expressed by giving them a child).
-- Label and demographics: \`display_name\`, \`proband\` (index case, first one wins), \`age\`, \`yob\`, \`status\` (0 alive, 1 deceased; for a deceased person \`age\` is read as age at death, or \`yob\`+\`yod\`).
+- OPX draws ONE connected family and nothing is inferred about kinship. A spouse/partner with no child in common must be declared with \`partners: ["name"]\` (symmetric; partners who share a child are linked through mother/father automatically). Anyone still unconnected to the proband's family is rejected with an error naming them: link them via mother/father/partners, or generate a separate pedigree.
+- Labels: every individual is labelled with \`display_name\`, or \`name\` when absent; the diagnosis age of each condition is written under the person ("Breast cancer: 41").
+- Demographics and flags: \`display_name\`, \`proband\` (index case, first one wins), \`age\`, \`yob\`, \`status\` (0 alive, 1 deceased; for a deceased person \`age\` is read as age at death, or \`yob\`+\`yod\`).
 - Conditions: \`conditions: [{"name":"Breast cancer","age":42}]\`. Each distinct condition name gets its own colour (fill, legend, age at diagnosis). Several conditions split the symbol.
 - Twins: same \`mztwin\` value (identical) or \`dztwin\` value (fraternal) on siblings sharing the same mother and father.
 - Consanguinity: detected when the partners share an ancestor in the data; \`consanguinity_degree: "1st cousins"\` adds the stated relation.

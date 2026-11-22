@@ -105,5 +105,6 @@ describe('get_pedigree_documentation', () => {
         expect(doc).toMatch(/## JSON format/);
         expect(doc).toMatch(/Connectivity Rule/);
         expect(doc).toMatch(/mztwin/);
+        expect(doc).toMatch(/partners/);
     });
 });
