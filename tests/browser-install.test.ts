@@ -5,7 +5,9 @@ import {
     writeFileSync,
     existsSync,
     utimesSync,
+    statSync,
 } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -44,6 +46,8 @@ function deps(
         lockPath: join(scratch(), 'install.lock'),
         timeoutMs: 5000,
         pollMs: 10,
+        staleMs: 60_000,
+        heartbeatMs: 1000,
         skip: false,
         log: m => state.logs.push(m),
         ...over,
@@ -153,6 +157,113 @@ describe('BrowserInstaller', () => {
     });
 });
 
+describe('BrowserInstaller hardening', () => {
+    it('aborts the installer child on timeout via the AbortSignal', async () => {
+        let aborted = false;
+        const d = deps({
+            timeoutMs: 80,
+            runInstall: signal =>
+                new Promise<void>(() => {
+                    signal.addEventListener('abort', () => (aborted = true));
+                }),
+        });
+        await expect(new BrowserInstaller(d).ensure()).rejects.toThrow(
+            /timed out/i,
+        );
+        expect(aborted).toBe(true);
+    });
+
+    it('keeps the lock fresh with a heartbeat while installing', async () => {
+        const lockPath = join(scratch(), 'hb.lock');
+        let during = 0;
+        const d = deps({
+            lockPath,
+            heartbeatMs: 20,
+            staleMs: 200,
+            runInstall: async () => {
+                utimesSync(
+                    lockPath,
+                    new Date(Date.now() - 150),
+                    new Date(Date.now() - 150),
+                );
+                await tick(120);
+                during = Date.now() - statSync(lockPath).mtimeMs;
+            },
+            isInstalled: () => during > 0,
+        });
+        await new BrowserInstaller(d).ensure();
+        expect(during).toBeLessThan(100);
+    });
+
+    it('lets exactly one of several processes break a stale lock and install', async () => {
+        const lockPath = join(scratch(), 'race.lock');
+        writeFileSync(lockPath, 'dead-owner');
+        const old = new Date(Date.now() - 3_600_000);
+        utimesSync(lockPath, old, old);
+        let installed = false;
+        let calls = 0;
+        const shared: Partial<InstallerDeps> = {
+            lockPath,
+            isInstalled: () => installed,
+            runInstall: async () => {
+                calls++;
+                await tick(60);
+                installed = true;
+            },
+        };
+        await Promise.all(
+            [1, 2, 3, 4, 5, 6].map(() =>
+                new BrowserInstaller(deps(shared)).ensure(),
+            ),
+        );
+        expect(calls).toBe(1);
+        expect(existsSync(lockPath)).toBe(false);
+    });
+
+    it('does not remove a lock it no longer owns', async () => {
+        const lockPath = join(scratch(), 'own.lock');
+        const d = deps({
+            lockPath,
+            runInstall: async () => {
+                writeFileSync(lockPath, 'someone-else');
+                installedFlag.v = true;
+            },
+            isInstalled: () => installedFlag.v,
+        });
+        const installedFlag = { v: false };
+        await new BrowserInstaller(d).ensure();
+        expect(existsSync(lockPath)).toBe(true);
+    });
+
+    it('releases the lock and kills the installer when the process is terminated', async () => {
+        const lockPath = join(scratch(), 'term.lock');
+        const script = `
+          import { BrowserInstaller } from './src/opx/browser-install.ts';
+          const i = new BrowserInstaller({
+            isInstalled: () => false,
+            runInstall: () => new Promise(() => {}),
+            lockPath: ${JSON.stringify(lockPath)}, timeoutMs: 60000, pollMs: 10, staleMs: 60000, heartbeatMs: 1000, skip: false, log: () => {},
+          });
+          i.ensure().catch(() => {});
+          setTimeout(() => console.log('locked'), 200);
+          process.on('SIGTERM', () => process.exit(0));
+        `;
+        const child = spawn(
+            'node',
+            ['--import', 'tsx', '--input-type=module', '-e', script],
+            { stdio: ['ignore', 'pipe', 'inherit'] },
+        );
+        await new Promise<void>(res =>
+            child.stdout.on('data', d => String(d).includes('locked') && res()),
+        );
+        expect(existsSync(lockPath)).toBe(true);
+        const gone = new Promise(res => child.once('exit', res));
+        child.kill('SIGTERM');
+        await gone;
+        expect(existsSync(lockPath)).toBe(false);
+    }, 30_000);
+});
+
 describe('real installer', () => {
     it('detects the already-installed browser and the real install command is a no-op', async () => {
         const inst = createBrowserInstaller({});
@@ -160,7 +271,7 @@ describe('real installer', () => {
         await inst.ensure();
         const d = inst.deps;
         expect(d.isInstalled()).toBe(true);
-        await d.runInstall();
+        await d.runInstall(new AbortController().signal);
         expect(Date.now() - t0).toBeLessThan(60_000);
     }, 90_000);
 });
@@ -222,7 +333,7 @@ describe('OpxRenderer + installer', () => {
         );
         try {
             await expect(r.render(req)).rejects.toMatchObject({
-                code: 'timeout',
+                code: 'installing',
             });
         } finally {
             await r.close();
