@@ -181,6 +181,39 @@ describe('checkOpxXml: connectivity (same rule as OPX: one connected graph)', ()
     });
 });
 
+describe('checkOpxXml: low-severity rules', () => {
+    it('rejects a duplicate <child> in one <fam>', () => {
+        expect(joined(ok(fam(1, 2, [0, 0])))).toMatch(/"0" twice/i);
+    });
+
+    it('rejects the same id as both <male> and <female>', () => {
+        expect(joined(ok(fam(1, 1, [0])))).toMatch(
+            /"1"[\s\S]*both <male> and <female>/i,
+        );
+    });
+
+    it('rejects an age with two units (the doc: one number and one unit)', () => {
+        expect(
+            joined(tree(indi({ id: 0, pat: 1, age: '40 yrs 5 mo' }))),
+        ).toMatch(/age[\s\S]*"40 yrs 5 mo"/);
+        expect(
+            joined(tree(indi({ id: 0, pat: 1, age: 'about 40 yrs' }))),
+        ).toMatch(/age/);
+        expect(issues(tree(indi({ id: 0, pat: 1, age: ' 40 yrs ' })))).toEqual(
+            [],
+        );
+    });
+
+    it('finds <tree> after comments, processing instructions and a DOCTYPE, even if a comment mentions <tree>', () => {
+        const body = ok(fam(1, 2, [0])).replace('<?xml version="1.0"?>', '');
+        const wrapped = `<?xml version="1.0"?><!-- exported from <tree> v2 --><?app note?>${body}`;
+        expect(issues(wrapped)).toEqual([]);
+        expect(issues('```xml\n<!-- <tree> -->\n' + body + '\n```')).toEqual(
+            [],
+        );
+    });
+});
+
 describe('checkOpxXml: silent mis-draw rules', () => {
     it('duplicate <indi> ids (the last silently wins)', () => {
         const xml = tree(

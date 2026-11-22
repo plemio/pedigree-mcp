@@ -45,32 +45,38 @@ describe('browser crash recovery', () => {
 });
 
 describe('deadline covers queue and cancellation', () => {
-    it('times out a request stuck in the queue with a busy error', async () => {
+    it('times out a request stuck in the queue with a busy error (not a render timeout)', async () => {
         const r = new OpxRenderer(
-            { ...configFromEnv(), maxPages: 1, renderTimeoutMs: 400 },
+            { ...configFromEnv(), maxPages: 1, renderTimeoutMs: 120_000 },
             { ensure: async () => undefined },
         );
         try {
-            await r.render(req(simple));
-            const slow = r
-                .render({
-                    ...req(big),
-                    format: 'png',
-                    dpi: 600,
-                    maxDimension: 8000,
-                })
-                .catch(() => undefined);
-            await tick(50);
-            const queued = r.render(req(big));
-            const err = await queued.catch((e: unknown) => e);
-            await slow;
+            await r.render(req(simple)); // generous warm-up: cold start is not what is under test
+            // The slow job keeps its own (long) deadline and holds the only page for well over the queue timeout.
+            const slow = r.render({
+                ...req(big),
+                format: 'png',
+                dpi: 600,
+                maxDimension: 8000,
+            });
+            await tick(30);
+            r.config.renderTimeoutMs = 150; // only the queued request gets this short budget
+            const err = (await r
+                .render(req(simple))
+                .catch((e: unknown) => e)) as PedigreeError;
             expect(err).toBeInstanceOf(PedigreeError);
-            expect(['busy', 'timeout']).toContain((err as PedigreeError).code);
+            expect(err.code).toBe('busy');
+            expect(err.message).toMatch(/waited[\s\S]*queue/);
             expect(r.stats().queued).toBe(0);
+            await slow;
+            r.config.renderTimeoutMs = 120_000;
+            expect(
+                (await r.render(req(simple))).individualCount,
+            ).toBeGreaterThan(0);
         } finally {
             await r.close();
         }
-    }, 60_000);
+    }, 120_000);
 
     it('drops a queued request when the client aborts, without ever rendering it', async () => {
         const r = new OpxRenderer(

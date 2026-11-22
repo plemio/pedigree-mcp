@@ -30,8 +30,10 @@ const envInt = (key: string, fallback: number): number => {
 };
 const MAX_BODY_BYTES = envInt('PEDIGREE_MAX_BODY_BYTES', 2 * 1024 * 1024);
 const BODY_TIMEOUT_MS = envInt('PEDIGREE_BODY_TIMEOUT_MS', 30_000);
-const DRAIN_MS = envInt('PEDIGREE_SHUTDOWN_DRAIN_MS', 8_000);
-const HARD_EXIT_MS = envInt('PEDIGREE_SHUTDOWN_HARD_MS', 10_000);
+// PM2's default kill_timeout is 1.6 s (SIGKILL after that), so the defaults must fit inside it: a render takes ~0.15 s.
+// A longer drain only helps if the process manager's kill_timeout is raised too.
+const DRAIN_MS = envInt('PEDIGREE_SHUTDOWN_DRAIN_MS', 1_200);
+const HARD_EXIT_MS = envInt('PEDIGREE_SHUTDOWN_HARD_MS', 1_500);
 
 // Fresh server per request (stateless HTTP); the stdio path uses the same factory.
 function createServer(): McpServer {

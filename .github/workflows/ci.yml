@@ -12,7 +12,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [18, 20, 22]
+        node-version: [20, 22]
 
     steps:
       - uses: actions/checkout@v4
@@ -77,7 +77,7 @@ jobs:
         run: npm run build
 
       - name: Generate example images
-        run: npx tsx examples/generate-all-scenarios.ts
+        run: npm run examples
 
       - name: Check for changes
         id: git-check

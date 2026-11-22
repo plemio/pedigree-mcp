@@ -116,19 +116,29 @@ describe('HTTP daemon lifecycle', () => {
         }
     }, 30000);
 
-    it('on SIGTERM drains the in-flight render, then exits leaving no Chromium behind', async () => {
+    it("on SIGTERM drains a warm in-flight render and exits within PM2's default kill_timeout (1.6 s), leaving no Chromium behind", async () => {
         const marker = `--pedigree-test-${randomUUID()}`;
         const s = await start({
             PEDIGREE_CHROMIUM_ARGS: `--disable-gpu ${marker}`,
         });
         const done = exited(s.proc);
-        const inflight = post(s.port, callBody(fixture('big'), 'png'));
-        await new Promise(r => setTimeout(r, 400));
-        s.proc.kill('SIGTERM');
-        const res = await inflight;
-        expect(res.status).toBe(200);
-        expect(await res.text()).toContain('"image"');
-        expect(await done).toBe(0);
+        try {
+            expect(
+                (await post(s.port, callBody(fixture('complex'), 'png')))
+                    .status,
+            ).toBe(200); // warm up
+            const inflight = post(s.port, callBody(fixture('complex'), 'png'));
+            await new Promise(r => setTimeout(r, 40));
+            const t0 = Date.now();
+            s.proc.kill('SIGTERM');
+            const res = await inflight;
+            expect(res.status).toBe(200);
+            expect(await res.text()).toContain('"image"');
+            expect(await done).toBe(0);
+            expect(Date.now() - t0).toBeLessThan(1600);
+        } finally {
+            s.proc.kill('SIGKILL');
+        }
         await new Promise(r => setTimeout(r, 500));
         const left = execSync(
             `ps -eo pid,args | grep -- '[-]${marker.slice(1)}' || true`,

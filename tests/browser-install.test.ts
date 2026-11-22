@@ -339,6 +339,26 @@ describe('OpxRenderer + installer', () => {
         }
     });
 
+    it('explains a failed Chromium launch with the self-install / PEDIGREE_CHROMIUM_PATH / manual command, not a missing script', async () => {
+        const r = new OpxRenderer(
+            { ...configFromEnv(), chromiumPath: '/nonexistent/chrome' },
+            { ensure: async () => undefined },
+        );
+        try {
+            const err = (await r
+                .render(req)
+                .catch((e: unknown) => e)) as PedigreeError;
+            expect(err.message).toMatch(/Could not start Chromium/);
+            expect(err.message).toMatch(/PEDIGREE_CHROMIUM_PATH/);
+            expect(err.message).toMatch(
+                /playwright-core\/cli\.js install chromium-headless-shell/,
+            );
+            expect(err.message).not.toMatch(/provision-mcp-browsers/);
+        } finally {
+            await r.close();
+        }
+    });
+
     it('skips the installer when PEDIGREE_CHROMIUM_PATH is set', async () => {
         let n = 0;
         const installer = {

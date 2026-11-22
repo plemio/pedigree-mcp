@@ -171,6 +171,9 @@ export class BrowserInstaller implements BrowserEnsurer {
         try {
             if (Date.now() - statSync(tomb).mtimeMs <= staleMs) {
                 // We moved a lock that was re-created meanwhile: put it back if the path is still free.
+                // Residual window (inherent to files without flock): a third contender may take the path between the
+                // rename and this link; the displaced holder then loses its lock, and the worst case is one redundant,
+                // idempotent `playwright install`, never a corrupt state (the marker file is written last by Playwright).
                 try {
                     linkSync(tomb, lockPath);
                 } catch {

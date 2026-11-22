@@ -51,6 +51,7 @@ Since 2.0 (XML only) the layout and drawing are done by [open-pedigree-xml](http
 | `PEDIGREE_SKIP_BROWSER_INSTALL` | unset | `1` disables the automatic Chromium install |
 | `PEDIGREE_BROWSER_INSTALL_TIMEOUT_MS` | 300000 | Install timeout |
 | `PEDIGREE_IDLE_MS` | 180000 | Idle time before Chromium is closed |
+| `PEDIGREE_SHUTDOWN_DRAIN_MS` / `PEDIGREE_SHUTDOWN_HARD_MS` | 1200 / 1500 | SIGTERM drain bound and hard-exit bound. The defaults fit PM2's default `kill_timeout` (1.6 s); raise them only together with PM2's `kill_timeout` |
 | `PEDIGREE_MAX_PAGES` | 2 | Max concurrent renders (1 page normally, a 2nd only when renders overlap; extra requests queue) |
 | `PEDIGREE_RENDER_TIMEOUT_MS` | 60000 | Per-render timeout |
 | `PEDIGREE_CHROMIUM_ARGS` | `--disable-gpu --disable-dev-shm-usage` | Space-separated Chromium flags |
@@ -76,9 +77,9 @@ The input is **OPX/Invitae XML only** (the [open-pedigree-xml](https://github.co
 
 Render path: `xml` -> pre-import checker (`src/opx/xml-check.ts`, read-only) -> OPX import in headless Chromium (`createGraphFromImportData`) -> OPX's own export (SVG / PNG) -> optional down-scaling to `max_dimension`. The result is a text summary plus an image block (PNG) or an `<svg` text block (SVG).
 
-The checker only reports what OPX itself would silently mis-draw or report poorly, naming the offending ids and the LLMInstructions rule: not well-formed XML or non-`<tree>` root, control characters, size limit, duplicate `<indi>` ids, `<fam>` members/children/siblings pointing to missing ids, a person who is a child of two families, ancestry cycles, invalid `<gender>`/`<status>`/`<age>`/`ex`/`consanguinity` values, swapped male/female slots (same-sex couples allowed), more than one `<male>`/`<female>` per `<fam>`, not exactly one proband (`pat="1"`), twin links that are not reciprocal, of different type, not in the same `<fam>` or monozygotic with different sexes, and two conditions sharing one colour. OPX's own errors (for example "disconnected component") are mapped to actionable tool errors.
+The checker only reports what OPX itself would silently mis-draw or report poorly, naming the offending ids and the LLMInstructions rule: not well-formed XML (bare `&`, unknown entities, unquoted attribute values, control characters, non-`<tree>` root, size limit), duplicate `<indi>` ids, `<fam>` members/children/siblings pointing to missing ids, a person who is a child of two families or listed twice in one, the same person as both parents, ancestry cycles, invalid `<gender>`/`<status>`/`<age>` (one number and one unit)/`ex`/`consanguinity` values, more than one `<male>`/`<female>` per `<fam>`, not exactly one proband (`pat="1"`), disconnected groups (listing every group's ids), and twin links that are not reciprocal, of different type, not in the same `<fam>` or monozygotic with different sexes. Not checked because OPX handles it correctly: which of `<male>`/`<female>` a partner is listed in (symbols follow `<gender>`) and two conditions sharing a colour (OPX reassigns colours). OPX's own errors are mapped to actionable tool errors.
 
-What is drawn is what the XML says: the name under a symbol is `<first_name>`, the text under it is `<comments>` (write condition ages there, e.g. `Breast cancer: 41`), ages come from `<age>`, and each distinct condition gets its own colour in the fill and the legend.
+What is drawn is what the XML says: the name under a symbol is `<first_name>`, the text under it is `<comments>`, ages come from `<age>`, and each distinct condition is drawn with its name and diagnosis age (`atdiag="41 yrs"` gives "Breast cancer dx 41y"; do not repeat it in `<comments>`) and gets its own colour in the fill and the legend. The page is loaded with OPX's own label preference `showDisorders` on, and all requests other than to the local static server are blocked.
 
 ## Development
 

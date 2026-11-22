@@ -21,8 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Operations
 - Chromium starts lazily, closes after 3 idle minutes, uses 1 page (a 2nd only for concurrent renders, max 2), reloads every page after each render, recovers from a browser crash, bounds queue + render by one timeout, and drops queued work when the client disconnects.
-- HTTP: 2 MB body limit (413), read timeout (408), graceful SIGTERM (stop accepting, drain in-flight, close the browser, 10 s hard exit), process-level guards. Both transports print `Pedigree MCP server started` on stderr; nothing but JSON-RPC goes to stdout.
-- Env: `PEDIGREE_CHROMIUM_PATH`, `PEDIGREE_IDLE_MS`, `PEDIGREE_MAX_PAGES`, `PEDIGREE_RENDER_TIMEOUT_MS`, `PEDIGREE_CHROMIUM_ARGS`, `PEDIGREE_SKIP_BROWSER_INSTALL`, `PEDIGREE_BROWSER_INSTALL_TIMEOUT_MS`, `PEDIGREE_MAX_BODY_BYTES`, `PEDIGREE_BODY_TIMEOUT_MS`, `PEDIGREE_SHUTDOWN_DRAIN_MS`, `PEDIGREE_SHUTDOWN_HARD_MS`.
+- HTTP: 2 MB body limit (413), read timeout (408), graceful SIGTERM (stop accepting, drain in-flight, close the browser, 1.5 s hard exit), process-level guards. Both transports print `Pedigree MCP server started` on stderr; nothing but JSON-RPC goes to stdout.
+- Env: `PEDIGREE_CHROMIUM_PATH`, `PEDIGREE_IDLE_MS`, `PEDIGREE_MAX_PAGES`, `PEDIGREE_RENDER_TIMEOUT_MS`, `PEDIGREE_CHROMIUM_ARGS`, `PEDIGREE_SKIP_BROWSER_INSTALL`, `PEDIGREE_BROWSER_INSTALL_TIMEOUT_MS`, `PEDIGREE_MAX_BODY_BYTES`, `PEDIGREE_BODY_TIMEOUT_MS`, `PEDIGREE_SHUTDOWN_DRAIN_MS` (1200), `PEDIGREE_SHUTDOWN_HARD_MS` (1500): they fit PM2's default 1.6 s kill_timeout.
 
 ## [Unreleased]
 

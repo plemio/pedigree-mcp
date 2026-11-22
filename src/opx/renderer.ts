@@ -10,6 +10,7 @@ import {
     createBrowserInstaller,
     type BrowserEnsurer,
 } from './browser-install.js';
+import { blockExternalRequests } from './network-guard.js';
 import { startStaticServer, type StaticServer } from './static-server.js';
 import {
     PAGE_INIT_SCRIPT,
@@ -479,7 +480,7 @@ export class OpxRenderer {
             this.server = undefined;
             throw new PedigreeError(
                 'render_failed',
-                `Could not start Chromium (${(e as Error).message.split('\n')[0]}). On the server, run scripts/provision-mcp-browsers.sh or set PEDIGREE_CHROMIUM_PATH.`,
+                `Could not start Chromium (${(e as Error).message.split('\n')[0]}). The browser is installed automatically on first start unless PEDIGREE_SKIP_BROWSER_INSTALL=1; to install it by hand run \"node node_modules/playwright-core/cli.js install chromium-headless-shell\" in the server directory, or point PEDIGREE_CHROMIUM_PATH at a Chromium executable.`,
             );
         }
     }
@@ -517,6 +518,14 @@ export class OpxRenderer {
             viewport: { width: 1600, height: 1200 },
         });
         try {
+            await blockExternalRequests(
+                context,
+                `http://127.0.0.1:${this.server.port}`,
+                url =>
+                    console.error(
+                        `pedigree-mcp: blocked external request from OPX: ${url}`,
+                    ),
+            );
             const pageErrors: string[] = [];
             const page = await context.newPage();
             page.on('pageerror', e => pageErrors.push(String(e).slice(0, 200)));

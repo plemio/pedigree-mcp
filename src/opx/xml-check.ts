@@ -29,7 +29,7 @@ const R = {
 } as const;
 
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
-const AGE = /(\d+)\s*(yrs?|mo|wk)/i;
+const AGE = /^\s*\d+\s*(yrs?|mo|wk)\s*$/i;
 const DATE =
     /^(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}|\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2})$/;
 const STATUSES = ['0', '1', '3', '5', '6', '7'];
@@ -41,7 +41,11 @@ function unwrap(xml: string): string {
         .replace(/^```[a-zA-Z0-9_-]*\s*\r?\n?/, '')
         .replace(/\r?\n?```\s*$/, '')
         .trim();
-    const start = s.search(/<\?xml|<tree\b/i);
+    // Locate the document start ignoring comments (blanked, same length, so offsets and lines are unchanged).
+    const visible = s.replace(/<!--[\s\S]*?-->/g, m =>
+        m.replace(/[^\n]/g, ' '),
+    );
+    const start = visible.search(/<\?xml|<!DOCTYPE|<tree\b/i);
     if (start > 0) s = s.substring(start);
     const end = s.match(/<\/tree>/i);
     if (end?.index !== undefined)
@@ -70,6 +74,9 @@ const childValue = (el: Node, name: string): string | null => {
     const c = childElements(el, name)[0];
     return c ? c.getAttribute('value') : null;
 };
+
+const mId0 = (els: Node[]): string | undefined =>
+    els[0]?.getAttribute('id') ?? undefined;
 
 export function checkOpxXml(xml: string): XmlIssue[] {
     const issues: XmlIssue[] = [];
@@ -315,9 +322,23 @@ export function checkOpxXml(xml: string): XmlIssue[] {
         };
         const maleIds = males.map(m => slot(m, 'male'));
         const femaleIds = females.map(m => slot(m, 'female'));
+        if (mId0(males) !== undefined && mId0(males) === mId0(females))
+            add(
+                'invalid_input',
+                `${label} lists "${mId0(males)}" as both <male> and <female>: a person cannot be both parents of the same family.`,
+                R.fam,
+            );
         const mId = maleIds[0];
         const fId = femaleIds[0];
         // Gender vs <male>/<female> slot is NOT checked: OPX draws every symbol from <gender>; the slot only decides which side of the couple line a partner is on.
+        const childIds = kids.map(k => k.getAttribute('id') ?? '');
+        const twice = childIds.filter((c, n) => childIds.indexOf(c) !== n);
+        if (twice.length)
+            add(
+                'invalid_input',
+                `${label} lists the <child> ${quote([...new Set(twice)])} twice: OPX would draw a duplicate link. List each child once.`,
+                R.fam,
+            );
         const parents = [mId, fId].filter((x): x is string => !!x);
         const members = [...parents];
         for (const k of kids) {
