@@ -14,6 +14,7 @@ import { startStaticServer, type StaticServer } from './static-server.js';
 import {
     PAGE_INIT_SCRIPT,
     isEditorReady,
+    missingEditorParts,
     renderInPage,
     type PageRenderResult,
     type PersonBox,
@@ -91,6 +92,8 @@ export function configFromEnv(
 interface Slot {
     /** Browser generation this slot belongs to: a slot from a dead browser is never reused. */
     generation: number;
+    /** Identifies the openPage call allowed to attach its page: a discarded slot invalidates it. */
+    opening?: object;
     page?: Page;
     context?: BrowserContext;
     busy: boolean;
@@ -481,6 +484,25 @@ export class OpxRenderer {
         }
     }
 
+    /** Waits for OPX to finish building its editor; a stall is reported with what is missing and the page's own errors. */
+    private async waitForEditor(
+        page: Page,
+        pageErrors: string[],
+    ): Promise<void> {
+        try {
+            await page.waitForFunction(isEditorReady, null, {
+                timeout: 30_000,
+            });
+        } catch (e) {
+            const missing = await page
+                .evaluate(missingEditorParts)
+                .catch((): string[] => ['(page unreachable)']);
+            throw new Error(
+                `OPX did not finish loading within 30s (missing: ${missing.join(', ') || 'nothing'}; page errors: ${pageErrors.slice(0, 3).join(' | ') || 'none'}; ${(e as Error).message.split('\n')[0]})`,
+            );
+        }
+    }
+
     private async openPage(slot: Slot): Promise<void> {
         const browser = this.browser;
         if (!browser || !this.server)
@@ -488,16 +510,29 @@ export class OpxRenderer {
                 'render_failed',
                 'Chromium is not running.',
             );
+        const token = {};
+        slot.opening = token;
         const context = await browser.newContext({
             serviceWorkers: 'block',
             viewport: { width: 1600, height: 1200 },
         });
-        const page = await context.newPage();
-        await page.addInitScript(PAGE_INIT_SCRIPT);
-        await page.goto(`http://127.0.0.1:${this.server.port}/index.html`);
-        await page.waitForFunction(isEditorReady, null, { timeout: 30_000 });
-        slot.context = context;
-        slot.page = page;
+        try {
+            const pageErrors: string[] = [];
+            const page = await context.newPage();
+            page.on('pageerror', e => pageErrors.push(String(e).slice(0, 200)));
+            await page.addInitScript(PAGE_INIT_SCRIPT);
+            await page.goto(`http://127.0.0.1:${this.server.port}/index.html`);
+            await this.waitForEditor(page, pageErrors);
+            if (slot.opening !== token)
+                throw new Error(
+                    'abandoned (the request that opened this page is gone)',
+                );
+            slot.context = context;
+            slot.page = page;
+        } catch (e) {
+            await context.close().catch(() => undefined);
+            throw e;
+        }
         this.peakPages = Math.max(
             this.peakPages,
             this.slots.filter(s => s.page).length,
@@ -510,9 +545,7 @@ export class OpxRenderer {
         if (!page) return;
         try {
             await page.reload();
-            await page.waitForFunction(isEditorReady, null, {
-                timeout: 30_000,
-            });
+            await this.waitForEditor(page, []);
         } catch {
             await this.discardPage(slot);
         }
@@ -520,6 +553,7 @@ export class OpxRenderer {
 
     private async discardPage(slot: Slot): Promise<void> {
         const context = slot.context;
+        slot.opening = undefined;
         slot.page = undefined;
         slot.context = undefined;
         await context?.close().catch(() => undefined);

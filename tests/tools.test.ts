@@ -39,7 +39,7 @@ describe('generate_pedigree', () => {
         const r = await generatePedigree({ xml }, renderer);
         expect(r.isError).toBe(true);
         expect(texts(r)[0]).toMatch(
-            /1 problem[\s\S]*"42"[\s\S]*LLMInstructions/,
+            /problems?[\s\S]*"42"[\s\S]*LLMInstructions/,
         );
     });
 

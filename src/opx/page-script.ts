@@ -202,7 +202,55 @@ export async function renderInPage(
     return { errors: w.__alerts.slice(), svg: null, png, personBoxes };
 }
 
+/*
+ * Both functions below are serialised by Playwright and run INSIDE the page, so each must be self-contained:
+ * no references to anything declared outside it.
+ */
+
+/** The editor parts that do not exist yet (or throw): used to explain a load that never completes. */
+export function missingEditorParts(): string[] {
+    const editor = (
+        window as unknown as {
+            editor?: Record<string, (() => unknown) | undefined>;
+        }
+    ).editor;
+    if (!editor) return ['editor'];
+    return [
+        'getSaveLoadEngine',
+        'getExportSelector',
+        'getGraph',
+        'getView',
+    ].filter(part => {
+        try {
+            return typeof editor[part] !== 'function' || !editor[part]!();
+        } catch {
+            return true;
+        }
+    });
+}
+
+/**
+ * OPX builds its editor in stages: `window.editor` and `getExportSelector` exist before the save/load engine,
+ * graph and view do, so a render started right after a (re)load could hit `undefined.createGraphFromImportData`.
+ * Ready means every part the render touches exists (same test as missingEditorParts, inlined for the page).
+ */
 export function isEditorReady(): boolean {
-    const w = window as unknown as { editor?: { getExportSelector?: unknown } };
-    return !!w.editor && !!w.editor.getExportSelector;
+    const editor = (
+        window as unknown as {
+            editor?: Record<string, (() => unknown) | undefined>;
+        }
+    ).editor;
+    if (!editor) return false;
+    try {
+        return [
+            'getSaveLoadEngine',
+            'getExportSelector',
+            'getGraph',
+            'getView',
+        ].every(
+            part => typeof editor[part] === 'function' && !!editor[part]!(),
+        );
+    } catch {
+        return false;
+    }
 }

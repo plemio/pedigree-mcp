@@ -231,8 +231,20 @@ describe('OpxRenderer lifecycle', () => {
         try {
             const xml = fixture('complex');
             const jobs = [1, 2, 3, 4].map(() => r.render(svgReq(xml)));
-            await new Promise(res => setTimeout(res, 50));
-            expect(r.stats().queued).toBeGreaterThan(0);
+            // Sample the queue while the jobs run: with 4 simultaneous renders and 2 pages it must be seen non-empty
+            // (a fixed sleep would assume how fast Chromium starts).
+            let maxQueued = 0;
+            let settled = false;
+            const all = Promise.allSettled(jobs).then(x => {
+                settled = true;
+                return x;
+            });
+            while (!settled) {
+                maxQueued = Math.max(maxQueued, r.stats().queued);
+                await new Promise(res => setTimeout(res, 5));
+            }
+            await all;
+            expect(maxQueued).toBeGreaterThan(0);
             const outs = await Promise.all(jobs);
             expect(outs.every(o => o.individualCount === 27)).toBe(true);
             expect(r.stats().peakPages).toBe(2);
