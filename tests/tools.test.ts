@@ -33,9 +33,10 @@ describe('generate_pedigree', () => {
     });
 
     it('returns pre-import problems as one actionable tool error naming the ids', async () => {
-        const xml = fixture('simple')
-            .replace('<fam id="f0"', '<fam id="f0"')
-            .replace('<child id="5"/>', '<child id="42"/>');
+        const xml = fixture('simple').replace(
+            '<child id="5"/>',
+            '<child id="42"/>',
+        );
         const r = await generatePedigree({ xml }, renderer);
         expect(r.isError).toBe(true);
         expect(texts(r)[0]).toMatch(
@@ -97,6 +98,16 @@ describe('get_pedigree_documentation', () => {
         expect(doc).toMatch(/Connectivity Rule/);
         expect(doc).toMatch(/Embedded XML Schema/);
         expect(doc).toMatch(/Pre-Delivery Validation Checklist/);
+    });
+
+    it('documents pregnancy outcomes, markers and the diagnosis label as the vendored OPX importer reads them', () => {
+        expect(doc).toMatch(/status value="3"[\s\S]*(terminat|abort)/i);
+        expect(doc).toMatch(/status value="5"[\s\S]*miscarriage/i);
+        expect(doc).toMatch(/status value="7"[\s\S]*stillbirth/i);
+        expect(doc).toMatch(/fetus value="1"[\s\S]*pregnancy/i);
+        expect(doc).toMatch(/gender value="-2"/);
+        expect(doc).toMatch(/childless|infertil/i);
+        expect(doc).toMatch(/dx 45y/);
     });
 
     it('drops the chat-only parts (role preamble, Output Format / Paste XML dialog)', () => {

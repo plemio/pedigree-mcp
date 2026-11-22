@@ -93,6 +93,27 @@ describe('checkOpxXml: structure', () => {
         expect(r[0].message).toMatch(/line \d+/i);
     });
 
+    it('rejects a bare & with the line and how to escape it', () => {
+        const xml = ok(fam(1, 2, [0])).replace('n1', 'Tom & Jerry');
+        const m = joined(xml);
+        expect(m).toMatch(/line 1[\s\S]*&amp;/i);
+        expect(checkOpxXml(xml)[0].code).toBe('invalid_xml');
+        expect(
+            issues(
+                ok(fam(1, 2, [0])).replace('n1', 'Tom &amp; Jerry &#233; &lt;'),
+            ),
+        ).toEqual([]);
+    });
+
+    it('rejects unquoted attribute values and unknown entities with guidance', () => {
+        expect(joined(ok(fam(1, 2, [0])).replace('id="1"', 'id=1'))).toMatch(
+            /quote/i,
+        );
+        expect(joined(ok(fam(1, 2, [0])).replace('n2', 'a&nbsp;b'))).toMatch(
+            /&nbsp;[\s\S]*&amp;/,
+        );
+    });
+
     it('requires a <tree> root', () => {
         expect(joined('<root><indi id="0"/></root>')).toMatch(/<tree>/);
     });
@@ -203,31 +224,6 @@ describe('checkOpxXml: silent mis-draw rules', () => {
         expect(joined(xml)).toMatch(/cycle/i);
     });
 
-    it('swapped gender in the male/female slots, but not same-sex couples', () => {
-        const swapped = tree(
-            [
-                indi({ id: 0, gender: '1', pat: 1 }),
-                indi({ id: 1, gender: '1' }),
-                indi({ id: 2, gender: '0' }),
-                fam(1, 2, [0]),
-            ].join(''),
-        );
-        expect(joined(swapped)).toMatch(
-            /<male id="1">[\s\S]*gender 1[\s\S]*<female id="2">[\s\S]*gender 0/,
-        );
-    });
-
-    it('a lone female in the <male> slot of a single-parent fam', () => {
-        const xml = tree(
-            [
-                indi({ id: 0, gender: '1', pat: 1 }),
-                indi({ id: 1, gender: '1' }),
-                fam(1, null, [0]),
-            ].join(''),
-        );
-        expect(joined(xml)).toMatch(/<male id="1">[\s\S]*gender 1/);
-    });
-
     it('invalid or missing <gender> (OPX silently reads unknown sex)', () => {
         expect(joined(tree(indi({ id: 0, gender: '5', pat: 1 })))).toMatch(
             /gender[\s\S]*"5"[\s\S]*0, 1, 2/,
@@ -320,33 +316,6 @@ describe('checkOpxXml: silent mis-draw rules', () => {
         expect(joined(apart)).toMatch(
             /twins[\s\S]*"0"[\s\S]*"3"[\s\S]*same <fam>/i,
         );
-    });
-
-    it('conditions sharing a colour (ambiguous legend) or with an unusable colour index', () => {
-        const share = tree(
-            indi({ id: 0, pat: 1, conditions: [{ title: 'A', color: '0' }] }) +
-                indi({ id: 1, conditions: [{ title: 'B', color: '0' }] }) +
-                fam(1, null, [0]),
-        );
-        expect(joined(share)).toMatch(/"A"[\s\S]*"B"[\s\S]*colour 0/i);
-        const same = tree(
-            indi({ id: 0, pat: 1, conditions: [{ title: 'A', color: '0' }] }) +
-                indi({ id: 1, conditions: [{ title: 'A', color: '0' }] }) +
-                fam(1, null, [0]),
-        );
-        expect(issues(same)).toEqual([]);
-        const bad = tree(
-            indi({ id: 0, pat: 1, conditions: [{ title: 'A', color: '14' }] }),
-        );
-        expect(joined(bad)).toMatch(/color "14"[\s\S]*0-9/i);
-        const hex = tree(
-            indi({
-                id: 0,
-                pat: 1,
-                conditions: [{ title: 'A', color: '', hex: '#FF69B4' }],
-            }),
-        );
-        expect(issues(hex)).toEqual([]);
     });
 
     it('fam attribute values ex / consanguinity', () => {

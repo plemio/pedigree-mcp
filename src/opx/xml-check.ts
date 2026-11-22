@@ -32,7 +32,6 @@ const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/;
 const AGE = /(\d+)\s*(yrs?|mo|wk)/i;
 const DATE =
     /^(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}|\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2})$/;
-const HEX = /^#?[0-9a-f]{6}$/i;
 const STATUSES = ['0', '1', '3', '5', '6', '7'];
 
 /** Same tolerance as OPX's own sanitizer: a markdown fence or text around the document is ignored. */
@@ -103,12 +102,29 @@ export function checkOpxXml(xml: string): XmlIssue[] {
         return issues;
     }
 
+    const amp =
+        /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)([A-Za-z][A-Za-z0-9]*;)?/.exec(
+            text,
+        );
+    if (amp) {
+        const line = lineOf(text, amp.index);
+        add(
+            'invalid_xml',
+            amp[1]
+                ? `The entity &${amp[1]} (line ${line}) is not defined in XML: only &amp; &lt; &gt; &quot; &apos; and numeric references such as &#233; exist. Write the character itself or a numeric reference.`
+                : `A bare "&" on line ${line} makes the XML invalid: write it as &amp; (and < as &lt;) inside names, comments and other attribute values.`,
+            R.header,
+        );
+        return issues;
+    }
+
     const parseErrors: string[] = [];
     let doc: ReturnType<DOMParser['parseFromString']> | undefined;
     try {
         doc = new DOMParser({
-            onError: (level, message) => {
-                if (level !== 'warning') parseErrors.push(message);
+            // Warnings count too: xmldom only warns about things (unquoted values) that Chromium's parser rejects.
+            onError: (_level, message) => {
+                parseErrors.push(message);
             },
         }).parseFromString(text, 'text/xml');
     } catch (e) {
@@ -121,6 +137,11 @@ export function checkOpxXml(xml: string): XmlIssue[] {
             (/unexpected end of input/i.test(first)
                 ? ['', String(text.split('\n').length), 'end of document']
                 : null);
+        const hint = /missed quot/i.test(first)
+            ? ' Attribute values must be quoted: id="3", never id=3.'
+            : /attribute space is required/i.test(first)
+              ? ' Attributes must be separated by a space.'
+              : '';
         const reason = first
             .replace(/\[xmldom [a-z]+\]\s*/i, '')
             .replace(/@#\[.*$/s, '')
@@ -128,7 +149,7 @@ export function checkOpxXml(xml: string): XmlIssue[] {
             .slice(0, 200);
         add(
             'invalid_xml',
-            `The XML is not well-formed${at ? ` (line ${at[1]}, column ${at[2]}: ${reason})` : `: ${reason}`}. Provide one complete document: a <tree> root, all <indi> elements first, then the <fam> elements, every tag closed and special characters escaped (&amp; &lt; &gt; &quot;).`,
+            `The XML is not well-formed${at ? ` (line ${at[1]}, column ${at[2]}: ${reason})` : `: ${reason}`}. Provide one complete document: a <tree> root, all <indi> elements first, then the <fam> elements, every tag closed, attribute values quoted and special characters escaped (&amp; &lt; &gt; &quot;).${hint}`,
             R.header,
         );
         return issues;
@@ -240,47 +261,6 @@ export function checkOpxXml(xml: string): XmlIssue[] {
             R.indi,
         );
 
-    // ---- conditions: one colour per disease, so the legend is truthful
-    const colourOwner = new Map<string, string>();
-    for (const [id, i] of byId) {
-        for (const c of childElements(
-            childElements(i, 'conditions')[0] ??
-                ({ childNodes: [] } as unknown as Node),
-            'condition',
-        )) {
-            const title =
-                c.getAttribute('title') || c.getAttribute('code') || '';
-            const hex = c.getAttribute('color_hex');
-            const idx = c.getAttribute('color');
-            let key: string | undefined;
-            let label = '';
-            if (hex && HEX.test(hex.trim())) {
-                key = hex.trim().replace(/^#?/, '#').toUpperCase();
-                label = key;
-            } else if (idx !== null && idx !== '') {
-                if (!/^[0-9]$/.test(idx))
-                    add(
-                        'invalid_input',
-                        `<indi id="${id}"> condition "${title}" has the unusable color "${idx}": OPX would silently pick another colour. Use an index 0-9 (or a color_hex like #FF69B4).`,
-                        R.conditions,
-                    );
-                else {
-                    key = idx;
-                    label = idx;
-                }
-            }
-            if (key === undefined) continue;
-            const owner = colourOwner.get(key);
-            if (owner !== undefined && owner !== title)
-                add(
-                    'invalid_input',
-                    `Conditions "${owner}" and "${title}" (<indi id="${id}">) share colour ${label}: the legend would be ambiguous and OPX would silently drop one colour. Give each distinct condition its own colour.`,
-                    R.conditions,
-                );
-            else colourOwner.set(key, title);
-        }
-    }
-
     // ---- families
     const famMembers: string[][] = [];
     const parentsOf = new Map<string, string[]>();
@@ -337,28 +317,7 @@ export function checkOpxXml(xml: string): XmlIssue[] {
         const femaleIds = females.map(m => slot(m, 'female'));
         const mId = maleIds[0];
         const fId = femaleIds[0];
-        const mg = mId ? gender.get(mId) : undefined;
-        const fg = fId ? gender.get(fId) : undefined;
-        if (mId && fId && mg === '1' && fg === '0')
-            add(
-                'invalid_input',
-                `${label} has the genders swapped: <male id="${mId}"> is gender 1 (female) and <female id="${fId}"> is gender 0 (male). Put the male (gender 0) in <male> and the female (gender 1) in <female>; only a same-sex couple may share a gender.`,
-                R.fam,
-            );
-        else {
-            if (mId && !fId && mg === '1')
-                add(
-                    'invalid_input',
-                    `${label} has <male id="${mId}"> as its only parent but that person is gender 1 (female): use <female id="${mId}"/> for a single mother.`,
-                    R.fam,
-                );
-            if (fId && !mId && fg === '0')
-                add(
-                    'invalid_input',
-                    `${label} has <female id="${fId}"> as its only parent but that person is gender 0 (male): use <male id="${fId}"/> for a single father.`,
-                    R.fam,
-                );
-        }
+        // Gender vs <male>/<female> slot is NOT checked: OPX draws every symbol from <gender>; the slot only decides which side of the couple line a partner is on.
         const parents = [mId, fId].filter((x): x is string => !!x);
         const members = [...parents];
         for (const k of kids) {

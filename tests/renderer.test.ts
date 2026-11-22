@@ -153,6 +153,36 @@ describe('OpxRenderer output', () => {
         expect(without.svg).not.toContain('Disorders');
     });
 
+    it('draws symbols from <gender>, whichever of <male>/<female> a partner is listed in (OPX: the slot only picks the side)', async () => {
+        const xml = fixture('simple');
+        const swapped = xml.replace(
+            '<male id="3"/><female id="4"/>',
+            '<male id="4"/><female id="3"/>',
+        );
+        expect(swapped).not.toBe(xml);
+        const a = await renderer.render(svgReq(xml));
+        const b = await renderer.render(svgReq(swapped));
+        const shapes = (svg: string) => ({
+            rect: (svg.match(/<rect\b/g) ?? []).length,
+            circle: (svg.match(/<circle\b/g) ?? []).length,
+        });
+        expect(shapes(b.svg!)).toEqual(shapes(a.svg!));
+        expect(b.individualCount).toBe(a.individualCount);
+    });
+
+    it('OPX silently draws monozygotic twins of different sex as ordinary twins (why the checker rejects them)', async () => {
+        const same = fixture('11-twins');
+        const mixed = same.replace(
+            /(<indi id="3"[\s\S]*?<gender value=")1/,
+            '$10',
+        );
+        expect(mixed).not.toBe(same);
+        const a = await renderer.render(svgReq(same));
+        const b = await renderer.render(svgReq(mixed));
+        const bars = (svg: string) => (svg.match(/<path\b/g) ?? []).length;
+        expect(bars(b.svg!)).toBeLessThan(bars(a.svg!));
+    });
+
     it('draws a childless couple (a <fam> without children) without inventing anyone', async () => {
         const out = await renderer.render(
             svgReq(fixture('15-pregnancy-duration')),

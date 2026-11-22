@@ -11,6 +11,11 @@ How to call generate_pedigree:
 - An import error from OPX itself (for example "disconnected component") is returned the same way: connect every <indi> to the proband's family (see the Connectivity Rule).
 - What you put in the XML is what is drawn: the name under a symbol is <first_name>, the text under it is <comments>, ages come from <age>, and each distinct condition gets its own colour in the fill and the legend.
 
+Notes from the pinned OPX importer (they complete the reference below):
+- Pregnancy outcomes are individuals too, with their own symbol: \`<status value="3"/>\` = aborted (induced termination), \`<status value="5"/>\` = miscarriage (spontaneous loss), a NAMED \`<status value="7"/>\` = stillbirth (labelled SB), and \`<fetus value="1"/>\` = an ongoing pregnancy (drawn as an unborn "P"). OPX itself writes \`<gender value="-2"/>\` for 3 and 5; on import any gender other than 0 or 1 is read as unknown sex, so \`<gender value="2"/>\` is fine.
+- Childless / infertile couples: an UNNAMED child (empty first_name and last_name) with \`<status value="7"/>\` (childless) or \`<status value="6"/>\` (infertile), listed as a \`<child>\` of the couple's \`<fam>\`, marks the couple instead of adding a person; its \`<comments>\` is the reason. A \`<fam>\` with two parents and no children at all is an ordinary couple without recorded children.
+- Each condition is drawn under the person as its name plus the diagnosis age from \`atdiag\` (e.g. "Breast cancer dx 45y"). \`onset\` is stored but not drawn. Put the age ONLY in \`atdiag\`: do not repeat the condition or its age in \`<comments>\`.
+
 The reference below is the OPX LLM guide for writing the XML. Ignore the parts addressed to a chat user (asking clarifying questions, how to present the XML in a code block): you call a tool and send the XML as the \`xml\` parameter.
 
 ---
