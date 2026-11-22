@@ -282,6 +282,7 @@ export function checkOpxXml(xml: string): XmlIssue[] {
     }
 
     // ---- families
+    const famMembers: string[][] = [];
     const parentsOf = new Map<string, string[]>();
     const famsOfChild = new Map<string, number[]>();
     const childFam = new Map<string, number>();
@@ -359,6 +360,7 @@ export function checkOpxXml(xml: string): XmlIssue[] {
                 );
         }
         const parents = [mId, fId].filter((x): x is string => !!x);
+        const members = [...parents];
         for (const k of kids) {
             const cid = k.getAttribute('id') ?? '';
             if (!byId.has(cid)) {
@@ -369,10 +371,12 @@ export function checkOpxXml(xml: string): XmlIssue[] {
                 );
                 continue;
             }
+            members.push(cid);
             famsOfChild.set(cid, [...(famsOfChild.get(cid) ?? []), idx]);
             childFam.set(cid, idx);
             parentsOf.set(cid, [...(parentsOf.get(cid) ?? []), ...parents]);
         }
+        famMembers.push(members);
     });
     for (const [cid, list] of famsOfChild)
         if (new Set(list).size > 1)
@@ -402,6 +406,33 @@ export function checkOpxXml(xml: string): XmlIssue[] {
             `Ancestry cycle: <indi id="${cyclic}"> is their own ancestor. Check the <male>/<female>/<child> ids of the families around it.`,
             R.fam,
         );
+
+    // ---- connectivity: OPX imports ONE connected graph (a <fam> without parents still joins its children)
+    if (probands.length >= 1) {
+        const root = new Map<string, string>(
+            [...byId.keys()].map(id => [id, id]),
+        );
+        const find = (x: string): string => {
+            let r = x;
+            while (root.get(r) !== r) r = root.get(r)!;
+            root.set(x, r);
+            return r;
+        };
+        for (const members of famMembers)
+            for (const m of members.slice(1))
+                root.set(find(m), find(members[0]));
+        const main = find(probands[0]);
+        const groups = new Map<string, string[]>();
+        for (const id of byId.keys())
+            if (find(id) !== main)
+                groups.set(find(id), [...(groups.get(find(id)) ?? []), id]);
+        if (groups.size)
+            add(
+                'invalid_input',
+                `${[...groups.values()].flat().length} <indi> not connected to the proband's family (OPX rejects a disconnected pedigree): ${[...groups.values()].map(g => quote(g)).join(' | ')} (each | separates a disconnected group). Every <indi> must be reachable from the proband through <fam> links (parent <-> child, both directions, and partners). Fix by linking each group to the family through a <fam> (a real parent/partner/child link), by adding anonymous placeholder parents or intermediate relatives with empty data as the instructions describe, or by drawing a separate pedigree for an unrelated family.`,
+                R.connectivity,
+            );
+    }
 
     // ---- sibling / twin links
     const twinDeclared = new Map<string, string>();

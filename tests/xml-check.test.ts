@@ -113,6 +113,53 @@ describe('checkOpxXml: structure', () => {
     });
 });
 
+describe('checkOpxXml: connectivity (same rule as OPX: one connected graph)', () => {
+    it('reports every group not connected to the proband, with ids, the rule and the fix', () => {
+        const xml = tree(
+            [
+                ...base().map(indi),
+                indi({ id: 7, gender: '0' }),
+                indi({ id: 8, gender: '1' }),
+                indi({ id: 9, gender: '0' }),
+                indi({ id: 10, gender: '1' }),
+                fam(1, 2, [0]),
+                fam(7, 8, [9]),
+                `<fam id="x" ex="0" consanguinity="0" link="0"><male id="9"/></fam>`,
+            ].join(''),
+        );
+        const m = joined(xml);
+        expect(m).toMatch(/not connected[\s\S]*"7", "8", "9"[\s\S]*"10"/);
+        expect(m).toMatch(/Connectivity Rule/);
+        expect(m).toMatch(/placeholder[\s\S]*separate pedigree/i);
+        expect(m).not.toMatch(/"0"[^\n]*not connected/);
+    });
+
+    it('a <fam> without parents still connects its children', () => {
+        const xml = tree(
+            [
+                ...base().map(indi),
+                indi({ id: 3, gender: '1' }),
+                fam(1, 2, [0]),
+                fam(null, null, [0, 3]),
+            ].join(''),
+        );
+        // person 0 is a child of two families here; only connectivity is asserted
+        expect(joined(xml)).not.toMatch(/not connected/);
+    });
+
+    it('a lone <indi> is connected only when it is the sole person', () => {
+        expect(issues(tree(indi({ id: 0, pat: 1 })))).toEqual([]);
+        expect(joined(tree(indi({ id: 0, pat: 1 }) + indi({ id: 1 })))).toMatch(
+            /not connected[\s\S]*"1"/,
+        );
+    });
+
+    it('is not reported twice and is skipped when there is no proband (the proband error covers it)', () => {
+        const none = tree(indi({ id: 0 }) + indi({ id: 1 }));
+        expect(joined(none)).not.toMatch(/not connected/);
+    });
+});
+
 describe('checkOpxXml: silent mis-draw rules', () => {
     it('duplicate <indi> ids (the last silently wins)', () => {
         const xml = tree(
@@ -278,12 +325,14 @@ describe('checkOpxXml: silent mis-draw rules', () => {
     it('conditions sharing a colour (ambiguous legend) or with an unusable colour index', () => {
         const share = tree(
             indi({ id: 0, pat: 1, conditions: [{ title: 'A', color: '0' }] }) +
-                indi({ id: 1, conditions: [{ title: 'B', color: '0' }] }),
+                indi({ id: 1, conditions: [{ title: 'B', color: '0' }] }) +
+                fam(1, null, [0]),
         );
         expect(joined(share)).toMatch(/"A"[\s\S]*"B"[\s\S]*colour 0/i);
         const same = tree(
             indi({ id: 0, pat: 1, conditions: [{ title: 'A', color: '0' }] }) +
-                indi({ id: 1, conditions: [{ title: 'A', color: '0' }] }),
+                indi({ id: 1, conditions: [{ title: 'A', color: '0' }] }) +
+                fam(1, null, [0]),
         );
         expect(issues(same)).toEqual([]);
         const bad = tree(
