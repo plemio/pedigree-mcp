@@ -1,103 +1,85 @@
-import { PedigreeRenderer } from '../renderer/pedigree-renderer.js';
-import type { Individual, PedigreeOptions } from '../types.js';
+import type { Individual } from '../types.js';
+import { buildOpxModel, modelToInvitae, DatasetConversionError } from '../opx/dataset-to-invitae.js';
+import { PedigreeError } from '../opx/errors.js';
+import type { OpxRenderer } from '../opx/renderer.js';
 
 export interface GeneratePedigreeInput {
-    dataset: Individual[];
+    dataset?: Individual[];
+    xml?: string;
+    format?: 'png' | 'svg';
+    dpi?: 150 | 300 | 600;
+    max_dimension?: number;
+    legend?: boolean;
     width?: number;
     height?: number;
     symbol_size?: number;
     background?: string;
     labels?: string[];
-    format?: 'png' | 'svg';
 }
 
-export interface GeneratePedigreeOutput {
-    image_base64?: string;
-    svg_string?: string;
-    metadata: {
-        width: number;
-        height: number;
-        individual_count: number;
-        generation_count: number;
-    };
+export type ToolContent =
+    | { type: 'text'; text: string }
+    | { type: 'image'; data: string; mimeType: 'image/png' };
+
+export interface ToolResult {
+    [key: string]: unknown;
+    content: ToolContent[];
+    isError?: true;
 }
 
-export async function generatePedigree(
-    input: GeneratePedigreeInput,
-): Promise<GeneratePedigreeOutput> {
-    if (
-        !input.dataset ||
-        !Array.isArray(input.dataset) ||
-        input.dataset.length === 0
-    ) {
-        throw new Error(
-            'Dataset is required and must be a non-empty array of individuals',
+const DEPRECATED = ['width', 'height', 'symbol_size', 'background', 'labels'] as const;
+
+const OPX_ECHO_HEADER =
+    'OPX XML of this pedigree. Open or edit it in the open-pedigree-xml web app (import it as Invitae XML), or pass it back as the "xml" parameter to re-render after changes:';
+
+export function errorResult(message: string): ToolResult {
+    return { isError: true, content: [{ type: 'text', text: message }] };
+}
+
+export async function generatePedigree(input: GeneratePedigreeInput, renderer: OpxRenderer): Promise<ToolResult> {
+    const hasDataset = input.dataset !== undefined;
+    const hasXml = input.xml !== undefined && input.xml.trim() !== '';
+    if (hasDataset === hasXml)
+        return errorResult(
+            hasDataset
+                ? 'Provide exactly one of "dataset" (JSON) or "xml" (OPX), not both.'
+                : 'Provide exactly one of "dataset" (JSON array of individuals) or "xml" (OPX/Invitae XML document). Call get_pedigree_documentation for both formats.',
         );
-    }
 
-    const options: PedigreeOptions = {
-        ...(input.width !== undefined && { width: input.width }),
-        ...(input.height !== undefined && { height: input.height }),
-        ...(input.symbol_size !== undefined && {
-            symbol_size: input.symbol_size,
-        }),
-        ...(input.background !== undefined && {
-            background: input.background,
-        }),
-        ...(input.labels !== undefined && { labels: input.labels }),
-    };
+    const warnings: string[] = [];
+    const ignored = DEPRECATED.filter(k => input[k] !== undefined);
+    if (ignored.length) warnings.push(`Ignored deprecated parameters: ${ignored.join(', ')} (the OPX engine sizes the drawing; use max_dimension/dpi).`);
 
-    const renderer = new PedigreeRenderer(input.dataset, options);
-
-    // Calculate generation count
-    const generations = new Set<number>();
-    const genMap = new Map<string, number>();
-
-    // Simple generation calculation
-    const founders = input.dataset.filter(ind => !ind.mother && !ind.father);
-    const queue = founders.map(f => ({ name: f.name, gen: 0 }));
-    const processed = new Set<string>();
-
-    while (queue.length > 0) {
-        const { name, gen } = queue.shift()!;
-        if (processed.has(name)) continue;
-        processed.add(name);
-        genMap.set(name, gen);
-        generations.add(gen);
-
-        for (const ind of input.dataset) {
-            if (
-                (ind.mother === name || ind.father === name) &&
-                !processed.has(ind.name)
-            ) {
-                queue.push({ name: ind.name, gen: gen + 1 });
-            }
+    let xml: string;
+    try {
+        if (hasDataset) {
+            const model = buildOpxModel(input.dataset!);
+            warnings.push(...model.warnings);
+            xml = modelToInvitae(model);
+        } else {
+            xml = input.xml!;
         }
-    }
+        const format = input.format ?? 'png';
+        const out = await renderer.render({
+            xml,
+            format,
+            dpi: input.dpi ?? 150,
+            legend: input.legend ?? true,
+            maxDimension: input.max_dimension ?? 2048,
+        });
 
-    const format = input.format || 'png';
+        const summary =
+            `Pedigree generated successfully (${format.toUpperCase()} format)!\n` +
+            `Individuals: ${out.individualCount}\nGenerations: ${out.generationCount}\nDimensions: ${Math.round(out.width)}x${Math.round(out.height)}px` +
+            (warnings.length ? `\nWarnings:\n- ${warnings.join('\n- ')}` : '');
 
-    if (format === 'svg') {
-        const svgString = renderer.renderSvg();
-        return {
-            svg_string: svgString,
-            metadata: {
-                width: options.width || 800,
-                height: options.height || 600,
-                individual_count: input.dataset.length,
-                generation_count: generations.size,
-            },
-        };
-    } else {
-        const pngBuffer = await renderer.render();
-        return {
-            image_base64: pngBuffer.toString('base64'),
-            metadata: {
-                width: options.width || 800,
-                height: options.height || 600,
-                individual_count: input.dataset.length,
-                generation_count: generations.size,
-            },
-        };
+        const content: ToolContent[] = [{ type: 'text', text: summary }];
+        if (out.format === 'svg') content.push({ type: 'text', text: out.svg! });
+        else content.push({ type: 'image', data: out.png!.toString('base64'), mimeType: 'image/png' });
+        if (hasDataset) content.push({ type: 'text', text: `${OPX_ECHO_HEADER}\n${xml}` });
+        return { content };
+    } catch (e) {
+        if (e instanceof DatasetConversionError || e instanceof PedigreeError) return errorResult(e.message);
+        return errorResult(`Pedigree generation failed unexpectedly: ${(e as Error).message}`);
     }
 }
