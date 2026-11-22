@@ -97,7 +97,7 @@ describe('OpxRenderer output', () => {
         expect(out.svg).toMatch(/viewBox="/);
     });
 
-    it('draws the name, the comment lines and the condition ages of the complex case straight from the XML', async () => {
+    it('draws names, and the condition name with its diagnosis age ("dx 41y", OPX showDisordersInLabel) straight from the XML', async () => {
         const xml = fixture('complex');
         const out = await renderer.render(svgReq(xml));
         const texts = tspans(out.svg!);
@@ -106,12 +106,40 @@ describe('OpxRenderer output', () => {
         );
         expect(names).toHaveLength(27);
         for (const n of names) expect(texts, `label ${n}`).toContain(n);
-        const comments = [
-            ...xml.matchAll(/<comments value="([^"]+)"/g),
-        ].flatMap(m => m[1].split('&#10;'));
-        expect(comments).toContain('Breast cancer: 41');
-        expect(comments).toContain('Colon cancer: 38');
-        for (const c of comments) expect(texts, `comment ${c}`).toContain(c);
+        const joined = texts.join(' ');
+        const dx = [...xml.matchAll(/title="([^"]+)"[^>]*atdiag="(\d+) yrs"/g)];
+        expect(dx.length).toBeGreaterThanOrEqual(4);
+        for (const [, title, age] of dx)
+            expect(joined, `${title} dx ${age}y`).toContain(
+                `${title} dx ${age}y`,
+            );
+        // The doc says: never repeat condition text in <comments>; the fixtures follow it, so nothing is drawn twice.
+        expect(xml).not.toMatch(/<comments value="[^"]*cancer/i);
+        expect(texts.filter(t => /^Breast cancer(: \d+)?$/.test(t))).toEqual(
+            [],
+        );
+    });
+
+    it('draws the diagnosis age for any condition with atdiag, and onset is stored but not drawn by OPX', async () => {
+        const base = fixture('simple');
+        const cond = (attrs: string): string => {
+            const start = base.indexOf('<indi id="0"');
+            const end = base.indexOf('</indi>', start);
+            return (
+                base.slice(0, end) +
+                `<conditions><condition code="Asthma" title="Asthma" shortenTitle="Asthma" type="" ${attrs} note="" color="0" visible="1" ontology="All" status="affected"><note value=""/></condition></conditions>` +
+                base.slice(end)
+            );
+        };
+        const withDx = await renderer.render(
+            svgReq(cond('onset="" atdiag="45 yrs"')),
+        );
+        expect(tspans(withDx.svg!).join(' ')).toContain('Asthma dx 45y');
+        const onlyOnset = await renderer.render(
+            svgReq(cond('onset="12 yrs" atdiag=""')),
+        );
+        expect(tspans(onlyOnset.svg!).join(' ')).toContain('Asthma');
+        expect(tspans(onlyOnset.svg!).join(' ')).not.toContain('Asthma dx');
     });
 
     it('draws the legend only when asked', async () => {

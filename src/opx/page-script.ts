@@ -77,6 +77,8 @@ export const PAGE_INIT_SCRIPT = `
   window.onbeforeunload = null;
   window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true);
   try { localStorage.clear(); sessionStorage.clear(); } catch (e) {}
+  // OPX's own label preference (same key its Label options dialog writes): draw each condition name with its diagnosis age ("dx 45y"), as LLMInstructions describes.
+  try { localStorage.setItem('openpedigree_label_options_v2', JSON.stringify({ showDisorders: true })); } catch (e) {}
   window.__clip = null;
   try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: (t) => { window.__clip = t; return Promise.resolve(); } }, configurable: true }); } catch (e) {}
 `;
