@@ -39,7 +39,7 @@ From source: `npm install && npm run build`, then run `node dist/index.js`.
 
 ### Chromium requirement (v2)
 
-Since 2.0 the layout and drawing are done by [open-pedigree-xml](https://github.com/faliwar/open-pedigree-xml) (OPX, vendored unmodified in `vendor/opx/`, LGPL-2.1, see `NOTICE`) running in headless Chromium, driven by `playwright-core` (pinned to 1.62.0, Chromium revision 1234).
+Since 2.0 (XML only) the layout and drawing are done by [open-pedigree-xml](https://github.com/faliwar/open-pedigree-xml) (OPX, vendored unmodified in `vendor/opx/`, LGPL-2.1, see `NOTICE`) running in headless Chromium, driven by `playwright-core` (pinned to 1.62.0, Chromium revision 1234).
 
 - The server installs the browser itself in the background at startup if it is missing (`chromium-headless-shell`, no sudo, no `--with-deps`; output on stderr, cross-process lock, retried on failure). A render that arrives meanwhile waits for it. Opt out with `PEDIGREE_SKIP_BROWSER_INSTALL=1`; `npm install` never downloads browsers.
 - Or point to any Chromium: `PEDIGREE_CHROMIUM_PATH=/path/to/chrome`.
@@ -60,28 +60,25 @@ Since 2.0 the layout and drawing are done by [open-pedigree-xml](https://github.
 
 ### `get_pedigree_documentation`
 
-Returns the JSON dataset format plus the OPX XML reference (`LLMInstructions.md`). Call it first.
+Returns how to call `generate_pedigree` plus the OPX LLM reference (`vendor/opx/LLMInstructions.md`, pinned) for writing the XML. Call it first.
 
 ### `generate_pedigree`
 
-Provide **exactly one** of `dataset` (JSON, unchanged from 1.x) or `xml` (OPX/Invitae XML).
+The input is **OPX/Invitae XML only** (the [open-pedigree-xml](https://github.com/faliwar/open-pedigree-xml) format). The XML is drawn exactly as written: nothing is added, inferred or corrected.
 
 | Parameter | Default | Description |
 |---|---|---|
-| `dataset` | | Array of individuals linked by `mother`/`father` names |
-| `xml` | | A complete OPX/Invitae XML document |
+| `xml` | required | A complete OPX/Invitae XML document |
 | `format` | `png` | `png` (image block) or `svg` (text block) |
 | `dpi` | 150 | PNG resolution: 150, 300 or 600 |
 | `max_dimension` | 2048 | Longest side in pixels; larger pedigrees are scaled down so vision models can read them |
 | `legend` | true | Draw the condition legend |
 
-Deprecated and ignored: `width`, `height`, `symbol_size`, `background`, `labels`.
+Render path: `xml` -> pre-import checker (`src/opx/xml-check.ts`, read-only) -> OPX import in headless Chromium (`createGraphFromImportData`) -> OPX's own export (SVG / PNG) -> optional down-scaling to `max_dimension`. The result is a text summary plus an image block (PNG) or an `<svg` text block (SVG).
 
-With a JSON `dataset` the result also contains the generated OPX XML, so it can be opened/edited in the open-pedigree-xml web app or sent back through `xml`. Errors (unknown parent, disconnected graph, invalid XML, timeout) are returned as tool errors that say how to fix the input.
+The checker only reports what OPX itself would silently mis-draw or report poorly, naming the offending ids and the LLMInstructions rule: not well-formed XML or non-`<tree>` root, control characters, size limit, duplicate `<indi>` ids, `<fam>` members/children/siblings pointing to missing ids, a person who is a child of two families, ancestry cycles, invalid `<gender>`/`<status>`/`<age>`/`ex`/`consanguinity` values, swapped male/female slots (same-sex couples allowed), more than one `<male>`/`<female>` per `<fam>`, not exactly one proband (`pat="1"`), twin links that are not reciprocal, of different type, not in the same `<fam>` or monozygotic with different sexes, and two conditions sharing one colour. OPX's own errors (for example "disconnected component") are mapped to actionable tool errors.
 
-### JSON dataset
-
-Per individual: `name`, `sex` (`M|F|U`), optional `display_name`, `proband`, `mother`, `father`, `age`, `yob`, `status` (1 = deceased), `conditions: [{name, age}]`, `mztwin`/`dztwin`, `noparents`/`adoption_type`, `partners`, `carrier`, `pregnant`, `terminated`, `divorced`, `ashkenazi`, `gender` + `sex`, `art_type`, `{gene}_gene_test`. Consanguinity is detected from shared ancestors. Fields OPX has no symbol for (`birth_order`, `generation`, `consultand`, `anticipation`, `infertility`, `no_children_by_choice`, `ectopic`, `gene_copy_number`, `relationship_type`, `terminated_age`) are still accepted and reported as warnings. A partner with no common child is declared with `partners: ["name"]`. Individuals that remain unconnected to the proband's family are rejected with an error naming them (nothing is inferred about kinship). Every individual is labelled with `display_name` (or `name`), and condition diagnosis ages are written under each person ("Breast cancer: 41").
+What is drawn is what the XML says: the name under a symbol is `<first_name>`, the text under it is `<comments>` (write condition ages there, e.g. `Breast cancer: 41`), ages come from `<age>`, and each distinct condition gets its own colour in the fill and the legend.
 
 ## Development
 

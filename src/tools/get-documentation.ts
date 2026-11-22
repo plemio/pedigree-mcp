@@ -1,57 +1,38 @@
 import { readFileSync } from 'node:fs';
 
-const JSON_FORMAT = `# Pedigree generator
+const HEADER = `# Pedigree generator (open-pedigree-xml engine)
 
-Two ways to describe a family. Provide EXACTLY ONE of them to generate_pedigree.
+generate_pedigree draws a pedigree from ONE input: an OPX/Invitae XML document (the open-pedigree-xml format). You write the XML following the reference below; the OPX engine does all the layout and drawing (generations, partner lines, twins, consanguinity, legend).
 
-1. **dataset** (JSON, simplest): array of individuals, linked by name. Layout, symbols and colours are drawn by the open-pedigree-xml (OPX) engine.
-2. **xml** (OPX/Invitae XML, full control): see the OPX reference further below. Use it when you need something the JSON cannot express, or to re-render XML you edited. When you send JSON, the tool also returns the generated OPX XML so you can edit it and send it back through "xml".
+How to call generate_pedigree:
+- \`xml\` (required): the complete XML document. It is drawn exactly as written: nothing is added, inferred or corrected, so the XML must already be faithful and valid.
+- \`format\`: "png" (image, default) or "svg" (text). \`dpi\` (150/300/600) and \`max_dimension\` (longest side in px, default 2048) size the image. \`legend\`: condition legend (default true).
+- Before drawing, the XML is checked and every problem is returned as a tool error naming the offending ids: fix them and call again.
+- An import error from OPX itself (for example "disconnected component") is returned the same way: connect every <indi> to the proband's family (see the Connectivity Rule).
+- What you put in the XML is what is drawn: the name under a symbol is <first_name>, the text under it is <comments>, ages come from <age>, and each distinct condition gets its own colour in the fill and the legend.
 
-The result is a PNG (default) or SVG (format: "svg"). dpi (150/300/600) and max_dimension (longest side, default 2048) control the image size.
-
-## JSON format
-
-Each individual: \`name\` (unique, referenced by others), \`sex\` ("M" | "F" | "U"). Everything else is optional.
-
-- Links: \`mother\` / \`father\` = the name of the parent. Siblings share the same mother AND father. Several unions (serial marriages, half-siblings) are fine: just reference the right pair. A child with only one known parent is fine too (leave the other out).
-- Founders (no known parents): \`top_level: true\` (informational) and no mother/father.
-- OPX draws ONE connected family and nothing is inferred about kinship. A spouse/partner with no child in common must be declared with \`partners: ["name"]\` (symmetric; partners who share a child are linked through mother/father automatically). Anyone still unconnected to the proband's family is rejected with an error naming them: link them via mother/father/partners, or generate a separate pedigree.
-- Labels: every individual is labelled with \`display_name\`, or \`name\` when absent; the diagnosis age of each condition is written under the person ("Breast cancer: 41").
-- Demographics and flags: \`display_name\`, \`proband\` (index case, first one wins), \`age\`, \`yob\`, \`status\` (0 alive, 1 deceased; for a deceased person \`age\` is read as age at death, or \`yob\`+\`yod\`).
-- Conditions: \`conditions: [{"name":"Breast cancer","age":42}]\`. Each distinct condition name gets its own colour (fill, legend, age at diagnosis). Several conditions split the symbol.
-- Twins: same \`mztwin\` value (identical) or \`dztwin\` value (fraternal) on siblings sharing the same mother and father.
-- Consanguinity: detected when the partners share an ancestor in the data; \`consanguinity_degree: "1st cousins"\` adds the stated relation.
-- Adoption: \`noparents: true\` or \`adoption_type: "in"|"foster"\` (adopted into the family); \`adoption_type: "out"\` (placed for adoption).
-- Other drawn indicators: \`carrier\` / \`obligate_carrier\`, \`pregnant\`, \`terminated\` (pregnancy loss; \`pregnancy_outcome\`: "miscarriage" | "stillbirth" | "induced_termination" | "ectopic"), \`divorced\` (the person's union is drawn as ended), \`ashkenazi: 1\`, \`gender\` (identity: M/F/NB/GNC/TM/TF) with \`sex\` as sex assigned at birth, \`art_type\` ("egg_donor" | "sperm_donor" | "embryo_donor" | "surrogate").
-- Gene tests: \`{gene}_gene_test: {"type":"T","result":"P"|"N"}\` for ANY gene (brca1, brca2, palb2, atm, chek2, htt...). Positive = P, negative = N; untested ("-") is not drawn.
-- Accepted but NOT drawn (OPX has no symbol): birth_order, generation, consultand, anticipation, infertility, no_children_by_choice, ectopic, gene_copy_number, relationship_type, terminated_age. They are reported as warnings.
-- Deprecated and ignored: width, height, symbol_size, background, labels.
-
-### Example
-
-\`\`\`json
-[
-  {"name":"gf","sex":"M","status":1,"conditions":[{"name":"Heart disease","age":72}]},
-  {"name":"gm","sex":"F","status":1,"conditions":[{"name":"Breast cancer","age":67},{"name":"Ovarian cancer","age":63}]},
-  {"name":"f","sex":"M","mother":"gm","father":"gf","age":56,"carrier":true},
-  {"name":"aunt","sex":"F","mother":"gm","father":"gf","age":58},
-  {"name":"m","sex":"F","conditions":[{"name":"Breast cancer","age":55}],"age":63,"brca1_gene_test":{"type":"T","result":"P"}},
-  {"name":"ana","display_name":"Ana","sex":"F","mother":"m","father":"f","proband":true,"age":25}
-]
-\`\`\`
-
-(\`m\` has no parents in the data: she is connected to the family through her child.)
+The reference below is the OPX LLM guide for writing the XML. Ignore the parts addressed to a chat user (asking clarifying questions, how to present the XML in a code block): you call a tool and send the XML as the \`xml\` parameter.
 
 ---
 
-# OPX / Invitae XML reference (parameter "xml")
-
 `;
+
+function trim(doc: string): string {
+    const start = doc.indexOf('## Embedded XML Schema & Encoding Rules');
+    const output = doc.indexOf('## Output Format');
+    const reference = doc.indexOf('## Reference Interpretation Example');
+    if (start < 0 || output < 0 || reference < 0 || output > reference)
+        throw new Error(
+            'vendor/opx/LLMInstructions.md changed shape: update the trimming in get-documentation.ts',
+        );
+    // Dropped: the chat-oriented role preamble and the "Output Format" section (code block / Paste XML dialog).
+    return doc.slice(start, output) + doc.slice(reference);
+}
 
 export function getDocumentation(): string {
     const instructions = readFileSync(
         new URL('../../vendor/opx/LLMInstructions.md', import.meta.url),
         'utf8',
     );
-    return JSON_FORMAT + instructions;
+    return HEADER + trim(instructions);
 }

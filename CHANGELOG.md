@@ -7,26 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0]
 
-### Changed (BREAKING runtime requirements)
-- The d3/jsdom/sharp renderer is gone. Layout and drawing are delegated to open-pedigree-xml (OPX 96a3404, vendored unmodified in `vendor/opx/`, LGPL-2.1) running in headless Chromium through `playwright-core` 1.62.0. Chromium is required (`chromium-headless-shell` rev 1234, or `PEDIGREE_CHROMIUM_PATH`).
-- Chromium starts lazily, closes after 3 idle minutes, uses 1 page (a 2nd only for concurrent renders, max 2, further requests queue), and every page is reloaded after each render.
-- Output looks different (OPX glyphs and layout). Same MCP content shape: text summary + PNG image block, or text summary + `<svg` text block.
+### Breaking: OPX XML is the only input
+- `generate_pedigree` now takes `xml` (OPX/Invitae XML) as its required input. The JSON `dataset` input, the JSON-to-XML converter, `partners` and the deprecated `width`, `height`, `symbol_size`, `background`, `labels` parameters are removed. The XML is drawn exactly as written and is not echoed back.
+- The d3/jsdom/sharp renderer is gone. Layout and drawing are delegated to open-pedigree-xml (OPX 96a3404, vendored unmodified in `vendor/opx/`, LGPL-2.1) running in headless Chromium through `playwright-core` 1.62.0. Chromium (`chromium-headless-shell`, revision 1234) is installed automatically on first start (opt out with `PEDIGREE_SKIP_BROWSER_INSTALL=1`; override with `PEDIGREE_CHROMIUM_PATH`).
+- Output looks different (OPX glyphs and layout). Same MCP content shape: text summary plus a PNG image block, or text summary plus an `<svg` text block.
+- A proband (`pat="1"`, exactly one) is now required.
 
 ### Added
-- `partners: string[]` to declare a union explicitly (a childless couple is drawn as an OPX family without children).
-- Every individual is labelled (`display_name` or `name`) and condition diagnosis ages are drawn as text.
-- `xml` input (OPX/Invitae XML) as an alternative to the JSON `dataset` (exactly one required).
-- JSON input also returns the generated OPX XML as an extra text block.
+- `get_pedigree_documentation` returns how to call the tool plus the pinned OPX `LLMInstructions.md` (chat-only parts trimmed).
+- A read-only pre-import checker that reports, with the offending ids and the LLMInstructions rule, what OPX would silently mis-draw (duplicate ids, dangling references, swapped parent genders, invalid values, non-reciprocal twins, shared condition colours, ...).
 - `dpi`, `max_dimension` and `legend` parameters.
-- Actionable tool errors for unknown parents, duplicate names, cycles, disconnected pedigrees, invalid XML and timeouts.
-- `get_pedigree_documentation` returns a JSON section plus OPX `LLMInstructions.md`.
-- Env configuration: `PEDIGREE_CHROMIUM_PATH`, `PEDIGREE_IDLE_MS`, `PEDIGREE_MAX_PAGES`, `PEDIGREE_RENDER_TIMEOUT_MS`, `PEDIGREE_CHROMIUM_ARGS`.
+- Actionable tool errors for OPX import failures (disconnected pedigree, invalid XML, timeout, renderer starting up, busy renderer).
 
-### Fixed
-- Complex pedigrees (twins, consanguinity, serial marriages, single parents) no longer overlap or misplace people; no exponential ancestor walk; nothing written to stdout in stdio mode.
-
-### Deprecated / ignored
-- `width`, `height`, `symbol_size`, `background`, `labels` (accepted, ignored with a warning). Fields without an OPX symbol (`birth_order`, `consultand`, `anticipation`, `infertility`, `no_children_by_choice`, `ectopic`, `gene_copy_number`, `relationship_type`, `terminated_age`, `generation`) are accepted and reported as warnings.
+### Operations
+- Chromium starts lazily, closes after 3 idle minutes, uses 1 page (a 2nd only for concurrent renders, max 2), reloads every page after each render, recovers from a browser crash, bounds queue + render by one timeout, and drops queued work when the client disconnects.
+- HTTP: 2 MB body limit (413), read timeout (408), graceful SIGTERM (stop accepting, drain in-flight, close the browser, 10 s hard exit), process-level guards. Both transports print `Pedigree MCP server started` on stderr; nothing but JSON-RPC goes to stdout.
+- Env: `PEDIGREE_CHROMIUM_PATH`, `PEDIGREE_IDLE_MS`, `PEDIGREE_MAX_PAGES`, `PEDIGREE_RENDER_TIMEOUT_MS`, `PEDIGREE_CHROMIUM_ARGS`, `PEDIGREE_SKIP_BROWSER_INSTALL`, `PEDIGREE_BROWSER_INSTALL_TIMEOUT_MS`, `PEDIGREE_MAX_BODY_BYTES`, `PEDIGREE_BODY_TIMEOUT_MS`, `PEDIGREE_SHUTDOWN_DRAIN_MS`, `PEDIGREE_SHUTDOWN_HARD_MS`.
 
 ## [Unreleased]
 

@@ -458,6 +458,10 @@ export class OpxRenderer {
         try {
             const browser = await chromium.launch({
                 args: this.config.launchArgs,
+                // The daemon owns shutdown (it drains in-flight renders first); Chromium exits on its own when our pipe closes.
+                handleSIGINT: false,
+                handleSIGTERM: false,
+                handleSIGHUP: false,
                 ...(this.config.chromiumPath && {
                     executablePath: this.config.chromiumPath,
                 }),

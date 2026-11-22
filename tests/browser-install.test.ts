@@ -17,8 +17,7 @@ import {
 } from '../src/opx/browser-install.js';
 import { OpxRenderer, configFromEnv } from '../src/opx/renderer.js';
 import { PedigreeError } from '../src/opx/errors.js';
-import { SIMPLE } from './fixtures.js';
-import { datasetToInvitae } from '../src/opx/dataset-to-invitae.js';
+import { fixture } from './helpers.js';
 
 const dirs: string[] = [];
 const scratch = (): string => {
@@ -278,7 +277,7 @@ describe('real installer', () => {
 
 describe('OpxRenderer + installer', () => {
     const req = {
-        xml: datasetToInvitae(SIMPLE, new Date('2026-06-01T00:00:00Z')),
+        xml: fixture('simple'),
         format: 'svg' as const,
         dpi: 150 as const,
         legend: true,
@@ -296,7 +295,7 @@ describe('OpxRenderer + installer', () => {
             await tick(100);
             expect(r.stats().browserRunning).toBe(false);
             release();
-            expect((await job).individualCount).toBe(SIMPLE.length);
+            expect((await job).individualCount).toBe(6);
         } finally {
             await r.close();
         }
@@ -318,7 +317,7 @@ describe('OpxRenderer + installer', () => {
             expect((err as PedigreeError).message).toMatch(
                 /disk full[\s\S]*PEDIGREE_CHROMIUM_PATH/,
             );
-            expect((await r.render(req)).individualCount).toBe(SIMPLE.length);
+            expect((await r.render(req)).individualCount).toBe(6);
             expect(n).toBe(2);
         } finally {
             await r.close();

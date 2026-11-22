@@ -1,0 +1,315 @@
+import { describe, it, expect } from 'vitest';
+import { readdirSync } from 'node:fs';
+import { checkOpxXml, MAX_XML_BYTES } from '../src/opx/xml-check.js';
+import { fixture } from './helpers.js';
+
+interface P {
+    id: number | string;
+    gender?: string | null;
+    status?: string;
+    pat?: number;
+    age?: string;
+    siblings?: Array<[number | string, string]>;
+    conditions?: Array<{ title: string; color?: string; hex?: string }>;
+    adoption?: string;
+    adoptionFrom?: string;
+}
+const indi = (p: P): string =>
+    `<indi id="${p.id}" pat="${p.pat ?? 0}" MRN=""><marked_by value="0"/><first_name value="n${p.id}"/><last_name value=""/>` +
+    (p.gender === null ? '' : `<gender value="${p.gender ?? '0'}"/>`) +
+    `<status value="${p.status ?? '0'}"/><comments value=""/><cause value=""/><age value="${p.age ?? ''}"/>` +
+    `<carrier value="0"/><adoption value="${p.adoption ?? '0'}"/><adoption_from value="${p.adoptionFrom ?? '0'}"/>` +
+    `<age_at_death value=""/><fetus value="0"/>` +
+    (p.siblings
+        ? `<siblings>${p.siblings.map(([id, t]) => `<sibling id="${id}" type="${t}"/>`).join('')}</siblings>`
+        : '') +
+    (p.conditions
+        ? `<conditions>${p.conditions
+              .map(
+                  c =>
+                      `<condition code="${c.title}" title="${c.title}" color="${c.color ?? ''}"${c.hex ? ` color_hex="${c.hex}"` : ''} status="affected"/>`,
+              )
+              .join('')}</conditions>`
+        : '') +
+    `</indi>`;
+const fam = (
+    male: string | number | null,
+    female: string | number | null,
+    kids: Array<string | number>,
+    extra = '',
+): string =>
+    `<fam id="f" ex="0" consanguinity="0" link="0"${extra}>` +
+    (male === null ? '' : `<male id="${male}"/>`) +
+    (female === null ? '' : `<female id="${female}"/>`) +
+    `<children>${kids.map(k => `<child id="${k}"/>`).join('')}</children></fam>`;
+const tree = (body: string): string =>
+    `<?xml version="1.0"?><tree>${body}</tree>`;
+
+const base = (): P[] => [
+    { id: 0, gender: '1', pat: 1 },
+    { id: 1, gender: '0' },
+    { id: 2, gender: '1' },
+];
+const ok = (...fams: string[]) =>
+    tree(base().map(indi).join('') + fams.join(''));
+const issues = (xml: string): string[] => checkOpxXml(xml).map(i => i.message);
+const joined = (xml: string): string => issues(xml).join('\n');
+
+describe('checkOpxXml: accepts valid documents', () => {
+    it('accepts every fixture (gallery, complex, big, sample)', () => {
+        const names = readdirSync(new URL('./fixtures', import.meta.url))
+            .filter(f => f.endsWith('.xml'))
+            .map(f => f.replace(/\.xml$/, ''));
+        expect(names.length).toBeGreaterThan(20);
+        for (const n of names) expect(issues(fixture(n)), n).toEqual([]);
+    });
+
+    it('accepts a minimal valid family', () => {
+        expect(issues(ok(fam(1, 2, [0])))).toEqual([]);
+    });
+
+    it('accepts a <fam> with no parent, which OPX handles with a hidden virtual parent (its own sample.xml has one)', () => {
+        expect(issues(ok(fam(1, 2, [0]), fam(null, null, [1])))).toEqual([]);
+    });
+
+    it('accepts same-sex couples and a markdown fence around the XML (OPX tolerates both)', () => {
+        const two = tree(
+            [
+                indi({ id: 0, gender: '1', pat: 1 }),
+                indi({ id: 1, gender: '1' }),
+                indi({ id: 2, gender: '1' }),
+                fam(1, 0, [2]),
+            ].join(''),
+        );
+        expect(issues(two)).toEqual([]);
+        expect(issues('```xml\n' + ok(fam(1, 2, [0])) + '\n```')).toEqual([]);
+    });
+});
+
+describe('checkOpxXml: structure', () => {
+    it('reports XML that is not well-formed with line and column', () => {
+        const r = checkOpxXml('<tree>\n<indi id="0"');
+        expect(r[0].code).toBe('invalid_xml');
+        expect(r[0].message).toMatch(/line \d+/i);
+    });
+
+    it('requires a <tree> root', () => {
+        expect(joined('<root><indi id="0"/></root>')).toMatch(/<tree>/);
+    });
+
+    it('rejects XML-invalid control characters and names the line', () => {
+        const xml = ok(fam(1, 2, [0])).replace('n0', 'n\u0007x');
+        const r = checkOpxXml(xml);
+        expect(r[0].message).toMatch(/control character[\s\S]*line 1/i);
+    });
+
+    it('enforces the size limit', () => {
+        const r = checkOpxXml('<tree>' + ' '.repeat(MAX_XML_BYTES) + '</tree>');
+        expect(r[0].message).toMatch(/too large/i);
+    });
+
+    it('reports an empty pedigree', () => {
+        expect(joined('<tree></tree>')).toMatch(/no <indi>/);
+    });
+});
+
+describe('checkOpxXml: silent mis-draw rules', () => {
+    it('duplicate <indi> ids (the last silently wins)', () => {
+        const xml = tree(
+            [
+                indi({ id: 0, gender: '1', pat: 1 }),
+                indi({ id: 0, gender: '0' }),
+            ].join(''),
+        );
+        expect(joined(xml)).toMatch(/duplicate[\s\S]*"0"/i);
+    });
+
+    it('fam members and children pointing to missing ids (silently dropped)', () => {
+        const m = joined(ok(fam(1, 9, [0])));
+        expect(m).toMatch(/female[\s\S]*"9"[\s\S]*no <indi>/i);
+        const c = joined(ok(fam(1, 2, [0, 7])));
+        expect(c).toMatch(/child[\s\S]*"7"/i);
+    });
+
+    it('more than one <male> or <female> in a fam', () => {
+        const xml = ok(
+            `<fam id="f" ex="0" consanguinity="0" link="0"><male id="1"/><male id="2"/><female id="2"/><children><child id="0"/></children></fam>`,
+        );
+        expect(joined(xml)).toMatch(/more than one <male>/i);
+    });
+
+    it('a person who is a child of two fams', () => {
+        expect(joined(ok(fam(1, 2, [0]), fam(1, 2, [0])))).toMatch(
+            /id="0"[\s\S]*of more than one <fam>/i,
+        );
+    });
+
+    it('a parent-child cycle', () => {
+        const xml = tree(
+            [
+                indi({ id: 0, gender: '1', pat: 1 }),
+                indi({ id: 1, gender: '1' }),
+                fam(null, 0, [1]),
+                fam(null, 1, [0]),
+            ].join(''),
+        );
+        expect(joined(xml)).toMatch(/cycle/i);
+    });
+
+    it('swapped gender in the male/female slots, but not same-sex couples', () => {
+        const swapped = tree(
+            [
+                indi({ id: 0, gender: '1', pat: 1 }),
+                indi({ id: 1, gender: '1' }),
+                indi({ id: 2, gender: '0' }),
+                fam(1, 2, [0]),
+            ].join(''),
+        );
+        expect(joined(swapped)).toMatch(
+            /<male id="1">[\s\S]*gender 1[\s\S]*<female id="2">[\s\S]*gender 0/,
+        );
+    });
+
+    it('a lone female in the <male> slot of a single-parent fam', () => {
+        const xml = tree(
+            [
+                indi({ id: 0, gender: '1', pat: 1 }),
+                indi({ id: 1, gender: '1' }),
+                fam(1, null, [0]),
+            ].join(''),
+        );
+        expect(joined(xml)).toMatch(/<male id="1">[\s\S]*gender 1/);
+    });
+
+    it('invalid or missing <gender> (OPX silently reads unknown sex)', () => {
+        expect(joined(tree(indi({ id: 0, gender: '5', pat: 1 })))).toMatch(
+            /gender[\s\S]*"5"[\s\S]*0, 1, 2/,
+        );
+        expect(joined(tree(indi({ id: 0, gender: null, pat: 1 })))).toMatch(
+            /no <gender>/i,
+        );
+    });
+
+    it('invalid <status> values', () => {
+        expect(joined(tree(indi({ id: 0, status: '2', pat: 1 })))).toMatch(
+            /status[\s\S]*"2"[\s\S]*0, 1, 3, 5, 6, 7/,
+        );
+    });
+
+    it('requires exactly one proband (OPX would otherwise mark the first person)', () => {
+        const none = tree(indi({ id: 0 }));
+        expect(joined(none)).toMatch(/none[\s\S]*pat="1"/i);
+        const two = tree(indi({ id: 0, pat: 1 }) + indi({ id: 1, pat: 1 }));
+        expect(joined(two)).toMatch(/exactly one[\s\S]*"0", "1"/i);
+    });
+
+    it('unparseable <age> (silently not drawn)', () => {
+        expect(joined(tree(indi({ id: 0, pat: 1, age: 'forty' })))).toMatch(
+            /age[\s\S]*"forty"[\s\S]*N yrs/,
+        );
+        for (const a of [
+            '40 yrs',
+            '17 mo',
+            '2 wk',
+            '03/15/1990',
+            '1990-03-15',
+            '',
+        ])
+            expect(issues(tree(indi({ id: 0, pat: 1, age: a }))), a).toEqual(
+                [],
+            );
+    });
+
+    it('contradictory adoption flags', () => {
+        expect(
+            joined(
+                tree(indi({ id: 0, pat: 1, adoption: '1', adoptionFrom: '1' })),
+            ),
+        ).toMatch(/adoption/i);
+    });
+
+    it('twin links: unknown id, different fams, mismatched types, mixed-sex MZ', () => {
+        const twinFam = (types: [string, string], genders: [string, string]) =>
+            tree(
+                [
+                    indi({
+                        id: 0,
+                        gender: genders[0],
+                        pat: 1,
+                        siblings: [[3, types[0]]],
+                    }),
+                    indi({ id: 1, gender: '0' }),
+                    indi({ id: 2, gender: '1' }),
+                    indi({
+                        id: 3,
+                        gender: genders[1],
+                        siblings: [[0, types[1]]],
+                    }),
+                    fam(1, 2, [0, 3]),
+                ].join(''),
+            );
+        expect(issues(twinFam(['1', '1'], ['1', '1']))).toEqual([]);
+        expect(joined(twinFam(['1', '2'], ['1', '1']))).toMatch(
+            /"0"[\s\S]*"3"[\s\S]*type 1[\s\S]*type 2/,
+        );
+        expect(joined(twinFam(['2', '2'], ['1', '0']))).toMatch(
+            /"0"[\s\S]*"3"[\s\S]*monozygotic[\s\S]*same sex/i,
+        );
+        const ghost = tree(
+            [indi({ id: 0, pat: 1, siblings: [[9, '1']] })].join(''),
+        );
+        expect(joined(ghost)).toMatch(/sibling[\s\S]*"9"/i);
+        const apart = tree(
+            [
+                indi({ id: 0, gender: '1', pat: 1, siblings: [[3, '1']] }),
+                indi({ id: 1, gender: '0' }),
+                indi({ id: 2, gender: '1' }),
+                indi({ id: 3, gender: '1', siblings: [[0, '1']] }),
+                indi({ id: 4, gender: '0' }),
+                fam(1, 2, [0]),
+                fam(4, 2, [3]),
+            ].join(''),
+        );
+        expect(joined(apart)).toMatch(
+            /twins[\s\S]*"0"[\s\S]*"3"[\s\S]*same <fam>/i,
+        );
+    });
+
+    it('conditions sharing a colour (ambiguous legend) or with an unusable colour index', () => {
+        const share = tree(
+            indi({ id: 0, pat: 1, conditions: [{ title: 'A', color: '0' }] }) +
+                indi({ id: 1, conditions: [{ title: 'B', color: '0' }] }),
+        );
+        expect(joined(share)).toMatch(/"A"[\s\S]*"B"[\s\S]*colour 0/i);
+        const same = tree(
+            indi({ id: 0, pat: 1, conditions: [{ title: 'A', color: '0' }] }) +
+                indi({ id: 1, conditions: [{ title: 'A', color: '0' }] }),
+        );
+        expect(issues(same)).toEqual([]);
+        const bad = tree(
+            indi({ id: 0, pat: 1, conditions: [{ title: 'A', color: '14' }] }),
+        );
+        expect(joined(bad)).toMatch(/color "14"[\s\S]*0-9/i);
+        const hex = tree(
+            indi({
+                id: 0,
+                pat: 1,
+                conditions: [{ title: 'A', color: '', hex: '#FF69B4' }],
+            }),
+        );
+        expect(issues(hex)).toEqual([]);
+    });
+
+    it('fam attribute values ex / consanguinity', () => {
+        const xml = ok(
+            `<fam id="f" ex="2" consanguinity="yes" link="0"><male id="1"/><female id="2"/><children><child id="0"/></children></fam>`,
+        );
+        expect(joined(xml)).toMatch(/ex[\s\S]*consanguinity/i);
+    });
+
+    it('every error cites the matching LLMInstructions rule', () => {
+        const r = checkOpxXml(tree(indi({ id: 0, gender: '5', pat: 1 })));
+        expect(r[0].rule).toMatch(/Gender|Field Encodings/);
+        expect(r[0].message).toMatch(/LLMInstructions/);
+    });
+});

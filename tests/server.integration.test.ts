@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createServer } from 'node:net';
-import { SIMPLE } from './fixtures.js';
+import { fixture } from './helpers.js';
 
 const ENTRY = ['--import', 'tsx', 'src/index.ts'];
 const freePort = (): Promise<number> =>
@@ -71,7 +71,7 @@ describe('HTTP transport (stateless)', () => {
         return JSON.parse(data ? data.slice(5) : text) as RpcResponse;
     };
 
-    it('lists both tools with the xml and dataset parameters', async () => {
+    it('lists both tools', async () => {
         const r = await post(rpc(1, 'tools/list'));
         expect(r.result!.tools!.map(t => t.name).sort()).toEqual([
             'generate_pedigree',
@@ -83,7 +83,7 @@ describe('HTTP transport (stateless)', () => {
         const r = await post(
             rpc(2, 'tools/call', {
                 name: 'generate_pedigree',
-                arguments: { dataset: SIMPLE, format: 'svg' },
+                arguments: { xml: fixture('simple'), format: 'svg' },
             }),
         );
         expect(r.result!.isError).toBeFalsy();
@@ -118,7 +118,7 @@ describe('stdio transport', () => {
         send(
             rpc(2, 'tools/call', {
                 name: 'generate_pedigree',
-                arguments: { dataset: SIMPLE, format: 'svg' },
+                arguments: { xml: fixture('simple'), format: 'svg' },
             }),
         );
         await new Promise<void>(r => {

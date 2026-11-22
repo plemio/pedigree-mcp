@@ -1,7 +1,7 @@
 {
   "name": "pedigree-mcp",
   "version": "2.0.0",
-  "description": "MCP server that draws pedigree (family tree) diagrams as PNG/SVG with the open-pedigree-xml layout engine (Bennett/NSGC notation)",
+  "description": "MCP server that draws pedigree (family tree) diagrams as PNG/SVG from OPX/Invitae XML with the open-pedigree-xml layout engine (Bennett/NSGC notation)",
   "author": "zzgael",
   "license": "MIT",
   "repository": {
@@ -50,15 +50,16 @@
     "prepare": "npm run build",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:unit": "vitest run tests/dataset-to-invitae.test.ts tests/errors.test.ts",
-    "test:integration": "vitest run tests/server.integration.test.ts tests/tools.test.ts tests/renderer.test.ts",
+    "test:unit": "vitest run tests/xml-check.test.ts tests/errors.test.ts tests/static-server.test.ts tests/process-guards.test.ts",
+    "test:integration": "vitest run tests/server.integration.test.ts tests/server.lifecycle.test.ts tests/tools.test.ts tests/renderer.test.ts tests/renderer-resilience.test.ts tests/browser-install.test.ts",
     "test:watch": "vitest",
     "lint": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\"",
     "lint:fix": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
-    "examples": "npm run build && npx tsx examples/generate-all-scenarios.ts"
+    "examples": "tsx examples/render-fixtures.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "@xmldom/xmldom": "0.9.12",
     "playwright-core": "1.62.0",
     "zod": "^3.25.0"
   },

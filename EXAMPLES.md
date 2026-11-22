@@ -2,7 +2,7 @@
 
 This document showcases all 21 standardized pedigree scenarios demonstrating compliance with the Bennett 2008/2022 NSGC standards.
 
-All examples are automatically generated from `examples/generate-all-scenarios.ts` in CI/CD to ensure consistency with the rendering engine.
+All examples are rendered from the XML fixtures in `tests/fixtures/` with `npm run examples` (`examples/render-fixtures.ts`), through the same code path as the `generate_pedigree` tool.
 
 ---
 
