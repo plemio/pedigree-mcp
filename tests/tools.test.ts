@@ -1,6 +1,8 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { generatePedigree } from '../src/tools/generate-pedigree.js';
 import { getDocumentation } from '../src/tools/get-documentation.js';
+import { z } from 'zod';
+import { zodToJsonSchema } from 'zod-to-json-schema';
 import { GenerateSchema } from '../src/tools/schema.js';
 import { OpxRenderer, configFromEnv } from '../src/opx/renderer.js';
 import { fixture } from './helpers.js';
@@ -83,6 +85,17 @@ describe('tool surface', () => {
             'xml',
         ]);
         expect(GenerateSchema.xml.isOptional()).toBe(false);
+    });
+
+    it('publishes no numeric enum, which Gemini rejects as an invalid TYPE_STRING enum', () => {
+        const published = JSON.stringify(zodToJsonSchema(z.object(GenerateSchema)));
+        expect(published).not.toMatch(/"enum":\s*\[\s*\d/);
+        expect(published).not.toMatch(/"const":\s*\d/);
+    });
+
+    it('still accepts only the three supported resolutions', () => {
+        for (const ok of [150, 300, 600]) expect(GenerateSchema.dpi.safeParse(ok).success).toBe(true);
+        for (const bad of [72, 200, 1200, 150.5]) expect(GenerateSchema.dpi.safeParse(bad).success).toBe(false);
     });
 });
 
