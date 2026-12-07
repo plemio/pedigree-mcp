@@ -407,15 +407,15 @@ export function checkOpxXml(xml: string): XmlIssue[] {
             if (!declared)
                 add(
                     'invalid_input',
-                    `${label}: the partners "${a}" and "${b}" are ${full ? 'children of the same <fam>' : 'children of the same parent'}, so they are drawn as ${full ? 'brother and sister' : 'half-siblings'}. First cousins are not siblings, their parents are. If the history says which relatives link them, give each partner their own parental <fam> and make one parent of each a <child> of the shared grandparents' <fam> (tell the user any side you had to assume). Otherwise delete the shared parental <fam> and the placeholder people only it needed, and set consanguinity="1" relation_degree="1st cousins" on the couple. A union that the history really describes as between siblings is covered in get_pedigree_documentation.`,
+                    `${label}: the partners "${a}" and "${b}" are ${full ? 'children of the same <fam>' : 'children of the same parent'}, so they are drawn as ${full ? 'brother and sister' : 'half-siblings'}. First cousins are not siblings, their parents are. Only if the history says they are first cousins: when it names the relatives that link them, give each partner their own parental <fam> and make one parent of each a <child> of the shared grandparents' <fam> (tell the user any side you had to assume); when it does not, give them no shared parent and set consanguinity="1" relation_degree="1st cousins". Otherwise draw the relationship the history states, or consanguinity="0" if it states none. In every case remove the wrong parent-child links, delete placeholder people that are no longer needed and keep described relatives attached to the partner they belong to. A union that the history really describes as between siblings is covered in get_pedigree_documentation.`,
                     R.fam,
                 );
             return;
         }
         const firstCousins =
-            /\b(1st|first)[ -]cousins?\b|\bcousins? germaine?s?\b/.test(
-                degree,
-            ) && !degree.includes('removed');
+            /\b(1st|first)[ -]+cousins?\b|\bcousine?s? germaine?s?\b/.test(
+                degree.replace(/\s+/g, ' '),
+            ) && !/removed|second|issu|enfant/.test(degree);
         if (!firstCousins) return;
         const ofA = generations(a);
         const ofB = generations(b);

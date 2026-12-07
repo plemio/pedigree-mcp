@@ -425,6 +425,12 @@ describe('checkOpxXml: couple kinship (parents drawn as siblings)', () => {
         );
     });
 
+    it('never tells to write "first cousins" unless the history says so', () => {
+        expect(joined(siblingCouple())).toMatch(
+            /Only if the history says they are first cousins[\s\S]*consanguinity="0" if it states none/,
+        );
+    });
+
     it('refuses "first cousins" when the drawn ancestors make another degree (uncle and niece)', () => {
         // 2+1 -> 4 and 6; 6+5 -> 3; 4+3 -> 0
         const xml = (degree: string) =>
@@ -444,6 +450,12 @@ describe('checkOpxXml: couple kinship (parents drawn as siblings)', () => {
             );
         expect(issues(xml('1st cousins once removed'))).toEqual([]);
         expect(issues(xml('uncle and niece'))).toEqual([]);
+        for (const degree of [
+            'issus de cousins germains',
+            'enfants de cousins germains',
+            'second cousins (their parents are first cousins)',
+        ])
+            expect(issues(xml(degree))).toEqual([]);
     });
 
     it('accepts a couple where one partner was adopted into the family (no biological link)', () => {
