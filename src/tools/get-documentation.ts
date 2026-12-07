@@ -16,6 +16,11 @@ Notes from the pinned OPX importer (they complete the reference below):
 - Childless / infertile couples: an UNNAMED child (empty first_name and last_name) with \`<status value="7"/>\` (childless) or \`<status value="6"/>\` (infertile), listed as a \`<child>\` of the couple's \`<fam>\`, marks the couple instead of adding a person; its \`<comments>\` is the reason. A \`<fam>\` with two parents and no children at all is an ordinary couple without recorded children.
 - Each condition is drawn under the person as its name plus the diagnosis age from \`atdiag\` (e.g. "Breast cancer dx 45y"). \`onset\` is stored but not drawn. Put the age ONLY in \`atdiag\`: do not repeat the condition or its age in \`<comments>\`.
 
+Consanguinity: check the degree before drawing.
+- NEVER list both partners of a couple as <child> of the same <fam> (or give them a common parent): that draws brother and sister. The tool refuses it unless the history really says so (relation_degree="siblings" or "half-siblings").
+- First cousins are not siblings: their parents are siblings. Structure: shared grandparents' <fam> with two children A and B; A + A's partner have the first cousin 1; B + B's partner have the first cousin 2; the couple (cousin 1 + cousin 2) is a third-generation <fam> with consanguinity="1". This needs 3 levels above their children.
+- Common ancestors not described: no shared parent at all; consanguinity="1" and relation_degree="1st cousins" on the couple's <fam>.
+
 The reference below is the OPX LLM guide for writing the XML. Ignore the parts addressed to a chat user (asking clarifying questions, how to present the XML in a code block): you call a tool and send the XML as the \`xml\` parameter.
 
 ---

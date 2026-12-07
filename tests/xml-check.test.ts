@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'node:fs';
 import { checkOpxXml, MAX_XML_BYTES } from '../src/opx/xml-check.js';
 import { fixture } from './helpers.js';
+import { getDocumentation } from '../src/tools/get-documentation.js';
 
 interface P {
     id: number | string;
@@ -362,5 +363,80 @@ describe('checkOpxXml: silent mis-draw rules', () => {
         const r = checkOpxXml(tree(indi({ id: 0, gender: '5', pat: 1 })));
         expect(r[0].rule).toMatch(/Gender|Field Encodings/);
         expect(r[0].message).toMatch(/LLMInstructions/);
+    });
+});
+
+describe('checkOpxXml: couple kinship (parents drawn as siblings)', () => {
+    const people = (n: number): string =>
+        Array.from({ length: n }, (_, id) =>
+            indi({ id, gender: id % 2 ? '1' : '0', pat: id === 0 ? 1 : 0 }),
+        ).join('');
+    const couple = (
+        male: number,
+        female: number,
+        kids: number[],
+        degree?: string,
+    ): string =>
+        fam(
+            male,
+            female,
+            kids,
+            degree === undefined ? '' : ` relation_degree="${degree}"`,
+        );
+
+    // 4 + 3 are both children of 2 + 1: brother and sister
+    const siblingCouple = (degree?: string): string =>
+        tree(people(5) + couple(2, 1, [4, 3]) + couple(4, 3, [0], degree));
+
+    it('refuses parents who are children of the same <fam>, even labelled first cousins', () => {
+        for (const degree of [undefined, '1st cousins', 'cousins germains']) {
+            const msg = joined(siblingCouple(degree));
+            expect(msg).toMatch(/"4" and "3"[\s\S]*brother and sister/);
+            expect(msg).toMatch(/first cousins/i);
+        }
+    });
+
+    it('refuses parents who share one parent (half-siblings)', () => {
+        const xml = tree(
+            people(6) +
+                couple(2, 1, [4]) +
+                couple(2, 5, [3]) +
+                couple(4, 3, [0]),
+        );
+        expect(joined(xml)).toMatch(/"4" and "3"[\s\S]*half-siblings/);
+    });
+
+    it('draws a sibling union only when it is declared as such', () => {
+        expect(issues(siblingCouple('siblings'))).toEqual([]);
+        expect(issues(siblingCouple('Half-siblings'))).toEqual([]);
+    });
+
+    it('accepts a couple where one partner was adopted into the family (no biological link)', () => {
+        const xml = siblingCouple().replace(
+            /(<indi id="4"[\s\S]*?<adoption value=")0"/,
+            '$11"',
+        );
+        expect(xml).toContain('<adoption value="1"/>');
+        expect(issues(xml)).toEqual([]);
+    });
+
+    it('accepts real first cousins: their parents are siblings, they are not', () => {
+        // 2+1 -> 4, 3 and 7; 4+5 -> 6; 8+3 -> 9; 6+9 -> 0
+        const xml = tree(
+            people(10) +
+                couple(2, 1, [4, 3, 7]) +
+                couple(4, 5, [6]) +
+                couple(8, 3, [9]) +
+                couple(6, 9, [0], '1st cousins'),
+        );
+        expect(issues(xml)).toEqual([]);
+    });
+});
+
+describe('getDocumentation: consanguinity', () => {
+    it('tells how to write first cousins without making them siblings', () => {
+        const doc = getDocumentation();
+        expect(doc).toMatch(/NEVER[^\n]*same <fam>/);
+        expect(doc).toMatch(/First cousins[^\n]*their parents are siblings/);
     });
 });

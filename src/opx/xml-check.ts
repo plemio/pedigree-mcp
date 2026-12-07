@@ -366,6 +366,34 @@ export function checkOpxXml(xml: string): XmlIssue[] {
                 R.fam,
             );
 
+    // ---- couples who are drawn as brother and sister: OPX draws it without complaint, and it is a classic
+    // way of writing "first cousins" wrongly. A real sibling union has to be declared in relation_degree.
+    fams.forEach((f, idx) => {
+        const a = mId0(childElements(f, 'male'));
+        const b = mId0(childElements(f, 'female'));
+        if (a === undefined || b === undefined || a === b) return;
+        const adoptedIn = (id: string): boolean => {
+            const i = byId.get(id);
+            return i !== undefined && childValue(i, 'adoption') === '1';
+        };
+        if (adoptedIn(a) || adoptedIn(b)) return;
+        const full = childFam.has(a) && childFam.get(a) === childFam.get(b);
+        const half = (parentsOf.get(a) ?? []).some(p =>
+            (parentsOf.get(b) ?? []).includes(p),
+        );
+        if (!full && !half) return;
+        const degree = (f.getAttribute('relation_degree') ?? '')
+            .trim()
+            .toLowerCase();
+        if (degree === 'siblings' || degree === 'half-siblings') return;
+        const label = `<fam id="${f.getAttribute('id') ?? idx}">`;
+        add(
+            'invalid_input',
+            `${label}: the partners "${a}" and "${b}" are ${full ? 'children of the same <fam>' : 'children of the same parent'}, so they are drawn as ${full ? 'brother and sister' : 'half-siblings'}. If they are first cousins, their parents are the siblings: give each partner their own parental <fam>, and make ONE parent of each partner a <child> of the shared grandparents' <fam>. If the common ancestors are unknown, give the partners no shared parent and keep consanguinity="1" with relation_degree="1st cousins". Only if the family history says they really are ${full ? 'siblings' : 'half-siblings'}, add relation_degree="${full ? 'siblings' : 'half-siblings'}".`,
+            R.fam,
+        );
+    });
+
     // ---- cycles (a person being their own ancestor)
     const state = new Map<string, 1 | 2>();
     let cyclic: string | undefined;
