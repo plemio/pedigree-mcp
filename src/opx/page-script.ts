@@ -112,6 +112,8 @@ export async function renderInPage(
         return fail([String(e)]);
     }
     if (w.__alerts.length) return fail(w.__alerts.slice());
+    // OPX draws its overlay (e.g. the degree of consanguinity) on a short timer after the import.
+    await new Promise(resolve => setTimeout(resolve, 150));
 
     const view = w.editor.getView();
     const personBoxes: PersonBox[] = [];

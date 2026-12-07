@@ -17,9 +17,10 @@ Notes from the pinned OPX importer (they complete the reference below):
 - Each condition is drawn under the person as its name plus the diagnosis age from \`atdiag\` (e.g. "Breast cancer dx 45y"). \`onset\` is stored but not drawn. Put the age ONLY in \`atdiag\`: do not repeat the condition or its age in \`<comments>\`.
 
 Consanguinity: check the degree before drawing.
-- NEVER list both partners of a couple as <child> of the same <fam> (or give them a common parent): that draws brother and sister. The tool refuses it unless the history really says so (relation_degree="siblings" or "half-siblings").
-- First cousins are not siblings: their parents are siblings. Structure: shared grandparents' <fam> with two children A and B; A + A's partner have the first cousin 1; B + B's partner have the first cousin 2; the couple (cousin 1 + cousin 2) is a third-generation <fam> with consanguinity="1". This needs 3 levels above their children.
-- Common ancestors not described: no shared parent at all; consanguinity="1" and relation_degree="1st cousins" on the couple's <fam>.
+- NEVER list both partners of a couple as <child> of the same <fam> (or give them a common parent): that draws brother and sister.
+- First cousins are not siblings: their parents are siblings. When the history says which relatives link them: the shared grandparents' <fam> has two children A and B (A and B are the siblings); A and A's partner have cousin 1; B and B's partner have cousin 2; the <fam> of cousin 1 and cousin 2 has consanguinity="1".
+- When it only says the partners are first cousins (the usual case), draw NO shared ancestors: set consanguinity="1" relation_degree="1st cousins" on their <fam>.
+- Only for a union the history really describes as between siblings (or half-siblings): consanguinity="1" with relation_degree="siblings" (or "half-siblings").
 
 The reference below is the OPX LLM guide for writing the XML. Ignore the parts addressed to a chat user (asking clarifying questions, how to present the XML in a code block): you call a tool and send the XML as the \`xml\` parameter.
 

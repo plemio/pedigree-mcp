@@ -366,8 +366,23 @@ export function checkOpxXml(xml: string): XmlIssue[] {
                 R.fam,
             );
 
-    // ---- couples who are drawn as brother and sister: OPX draws it without complaint, and it is a classic
-    // way of writing "first cousins" wrongly. A real sibling union has to be declared in relation_degree.
+    // ---- couple kinship. OPX draws whatever it is given: "first cousins" written as two children of one <fam>
+    // comes out as brother and sister. The drawn ancestry must not contradict what the couple is.
+    const generations = (id: string): Map<string, number> => {
+        const up = new Map<string, number>();
+        let level = [id];
+        for (let depth = 1; level.length; depth++) {
+            const next: string[] = [];
+            for (const child of level)
+                for (const p of parentsOf.get(child) ?? [])
+                    if (!up.has(p)) {
+                        up.set(p, depth);
+                        next.push(p);
+                    }
+            level = next;
+        }
+        return up;
+    };
     fams.forEach((f, idx) => {
         const a = mId0(childElements(f, 'male'));
         const b = mId0(childElements(f, 'female'));
@@ -377,21 +392,45 @@ export function checkOpxXml(xml: string): XmlIssue[] {
             return i !== undefined && childValue(i, 'adoption') === '1';
         };
         if (adoptedIn(a) || adoptedIn(b)) return;
+        const label = `<fam id="${f.getAttribute('id') ?? idx}">`;
+        const degree = (f.getAttribute('relation_degree') ?? '')
+            .trim()
+            .toLowerCase();
         const full = childFam.has(a) && childFam.get(a) === childFam.get(b);
         const half = (parentsOf.get(a) ?? []).some(p =>
             (parentsOf.get(b) ?? []).includes(p),
         );
-        if (!full && !half) return;
-        const degree = (f.getAttribute('relation_degree') ?? '')
-            .trim()
-            .toLowerCase();
-        if (degree === 'siblings' || degree === 'half-siblings') return;
-        const label = `<fam id="${f.getAttribute('id') ?? idx}">`;
-        add(
-            'invalid_input',
-            `${label}: the partners "${a}" and "${b}" are ${full ? 'children of the same <fam>' : 'children of the same parent'}, so they are drawn as ${full ? 'brother and sister' : 'half-siblings'}. If they are first cousins, their parents are the siblings: give each partner their own parental <fam>, and make ONE parent of each partner a <child> of the shared grandparents' <fam>. If the common ancestors are unknown, give the partners no shared parent and keep consanguinity="1" with relation_degree="1st cousins". Only if the family history says they really are ${full ? 'siblings' : 'half-siblings'}, add relation_degree="${full ? 'siblings' : 'half-siblings'}".`,
-            R.fam,
+        if (full || half) {
+            const declared =
+                f.getAttribute('consanguinity') === '1' &&
+                degree === (full ? 'siblings' : 'half-siblings');
+            if (!declared)
+                add(
+                    'invalid_input',
+                    `${label}: the partners "${a}" and "${b}" are ${full ? 'children of the same <fam>' : 'children of the same parent'}, so they are drawn as ${full ? 'brother and sister' : 'half-siblings'}. First cousins are not siblings, their parents are. If the history says which relatives link them, give each partner their own parental <fam> and make one parent of each a <child> of the shared grandparents' <fam> (tell the user any side you had to assume). Otherwise delete the shared parental <fam> and the placeholder people only it needed, and set consanguinity="1" relation_degree="1st cousins" on the couple. A union that the history really describes as between siblings is covered in get_pedigree_documentation.`,
+                    R.fam,
+                );
+            return;
+        }
+        const firstCousins =
+            /\b(1st|first)[ -]cousins?\b|\bcousins? germaine?s?\b/.test(
+                degree,
+            ) && !degree.includes('removed');
+        if (!firstCousins) return;
+        const ofA = generations(a);
+        const ofB = generations(b);
+        const shared = [...ofA.keys()].filter(p => ofB.has(p));
+        const direct = ofA.has(b) || ofB.has(a);
+        const nearest = shared.filter(
+            p => ofA.get(p) === 2 && ofB.get(p) === 2,
         );
+        const closer = shared.some(p => ofA.get(p) === 1 || ofB.get(p) === 1);
+        if (direct || closer || (shared.length && !nearest.length))
+            add(
+                'invalid_input',
+                `${label}: relation_degree says first cousins, but as drawn the partners "${a}" and "${b}" are not first cousins. First cousins share grandparents: exactly two generations above BOTH partners, with one parent of each being siblings. Fix the <child> links, or correct relation_degree if the history states another relationship.`,
+                R.fam,
+            );
     });
 
     // ---- cycles (a person being their own ancestor)

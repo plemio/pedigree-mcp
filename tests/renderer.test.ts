@@ -88,6 +88,13 @@ describe('OpxRenderer output', () => {
         expect(out.generationCount).toBeGreaterThanOrEqual(4);
     });
 
+    it('writes the stated degree of consanguinity on the couple line (OPX draws it late)', async () => {
+        const out = await renderer.render(
+            svgReq(fixture('21-complex-pedigree')),
+        );
+        expect(out.svg).toContain('1st cousins');
+    });
+
     it('scales SVG width/height to max_dimension but keeps the viewBox', async () => {
         const out = await renderer.render({
             ...svgReq(fixture('sample')),

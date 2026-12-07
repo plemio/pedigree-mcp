@@ -406,9 +406,44 @@ describe('checkOpxXml: couple kinship (parents drawn as siblings)', () => {
         expect(joined(xml)).toMatch(/"4" and "3"[\s\S]*half-siblings/);
     });
 
-    it('draws a sibling union only when it is declared as such', () => {
-        expect(issues(siblingCouple('siblings'))).toEqual([]);
-        expect(issues(siblingCouple('Half-siblings'))).toEqual([]);
+    it('draws a sibling union only when declared on a consanguineous <fam>, with the matching degree', () => {
+        const related = (xml: string): string =>
+            xml.replace(
+                /consanguinity="0"( link="0" relation_degree)/,
+                'consanguinity="1"$1',
+            );
+        expect(issues(related(siblingCouple('Siblings')))).toEqual([]);
+        expect(joined(siblingCouple('siblings'))).toMatch(/brother and sister/);
+        expect(joined(related(siblingCouple('half-siblings')))).toMatch(
+            /brother and sister/,
+        );
+    });
+
+    it('does not hand out the sibling declaration in the error itself', () => {
+        expect(joined(siblingCouple('1st cousins'))).not.toMatch(
+            /relation_degree="(half-)?siblings"/,
+        );
+    });
+
+    it('refuses "first cousins" when the drawn ancestors make another degree (uncle and niece)', () => {
+        // 2+1 -> 4 and 6; 6+5 -> 3; 4+3 -> 0
+        const xml = (degree: string) =>
+            tree(
+                people(7) +
+                    couple(2, 1, [4, 6]) +
+                    couple(6, 5, [3]) +
+                    couple(4, 3, [0], degree),
+            );
+        for (const degree of [
+            '1st cousins',
+            'First cousin',
+            'cousins germains',
+        ])
+            expect(joined(xml(degree))).toMatch(
+                /"4" and "3"[\s\S]*not first cousins/,
+            );
+        expect(issues(xml('1st cousins once removed'))).toEqual([]);
+        expect(issues(xml('uncle and niece'))).toEqual([]);
     });
 
     it('accepts a couple where one partner was adopted into the family (no biological link)', () => {
@@ -438,5 +473,6 @@ describe('getDocumentation: consanguinity', () => {
         const doc = getDocumentation();
         expect(doc).toMatch(/NEVER[^\n]*same <fam>/);
         expect(doc).toMatch(/First cousins[^\n]*their parents are siblings/);
+        expect(doc).toMatch(/relation_degree="siblings"/);
     });
 });
